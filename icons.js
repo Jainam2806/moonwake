@@ -21,6 +21,8 @@ export const ICON = {
   undo: w(line('<path d="M11 6 5 12l6 6M5 12h14a7 7 0 0 1 0 14h-6"/>')),
   end: w(line('<path d="M23 20A11 11 0 1 1 13 6a9 9 0 0 0 10 14zM21 6h7M25 3l3 3-3 3"/>')),
   storm: w('<path d="M9 18a6 6 0 1 1 2-11 7 7 0 0 1 13 4 4 4 0 0 1-1 7z" fill="#8fa6b8" stroke="#dfe9f0" stroke-width="1.500"/><path d="m17 15-5 8h4l-2 7 7-10h-4l3-5z" fill="#ffd34d" stroke="#7a5200" stroke-width=".7"/>'),
+  rook: w(line('<path d="M8 5h4v4h3V5h3v4h3V5h4v8l-3 3v8H10v-8l-3-3zM7 28h18"/>')),
+  snow: w('<g fill="none" stroke="#e8f5ff" stroke-width="2.600" stroke-linecap="round"><path d="M16 3v26M4.700 9.500l22.600 13M27.300 9.500 4.700 22.500M12.500 5.500 16 9l3.500-3.500M12.500 26.500 16 23l3.500 3.500M5 14l4.800-1.200L8.500 8M27 18l-4.800 1.200 1.300 4.800M27 14l-4.800-1.200L23.500 8M5 18l4.800 1.200L8.500 24"/></g>'),
   menu: w(line('<path d="M6 9h20M6 16h20M6 23h20"/>')), close: w(line('<path d="m8 8 16 16M24 8 8 24"/>')), fast: w(line('<path d="m6 7 9 9-9 9M16 7l9 9-9 9"/>')),
   clear: w(line('<path d="M23 20A11 11 0 1 1 13 6a9 9 0 0 0 10 14z"/>')), tradewind: w(line('<path d="M3 12h16a4 4 0 1 0-4-4M3 18h22a4 4 0 1 1-4 4M3 24h9"/>')), fog: w(line('<path d="M5 9h15M9 14h18M4 19h17M10 24h15"/>')),
   market: w(line('<path d="M5 13h22l-3-8H8zM7 13v14h18V13M12 27v-8h8v8"/>')), shimmer: w(line('<path d="M12 5v10M7 10h10M22 14v12M16 20h12M8 21v6M5 24h6"/>')), slack: w(line('<path d="M4 12c4-3 8-3 12 0s8 3 12 0M4 21h24"/>')),

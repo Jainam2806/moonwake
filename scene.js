@@ -104,8 +104,8 @@ function hay() { return merge([paint(new T.CylinderGeometry(.36, .36, .6, 16).ro
 /* ---------- hexagon tiles ---------- */
 const relTo = a => { const s = Math.PI / 3, r = (((a + s / 2) % s) + s) % s - s / 2; return r; };  // angle from the nearest side's middle
 const hexR = (a, k = 1) => AP * k / Math.cos(relTo(a));
-// roads run from the middle to each side, so scenery keeps to the six corners between them
-function corner(x, z) { const r = Math.hypot(x, z), a = Math.atan2(z, x); return smooth(.5, 1.05, r * Math.sin(Math.abs(relTo(a)))) * smooth(.95, 1.5, r); }
+// buildings stand on the corners and roads follow the edges, so scenery keeps to the middle
+const corner = (x, z) => smooth(.8, .6, Math.hypot(x, z) / hexR(Math.atan2(z, x), .95));
 function height(good, k, x, z) {
   const r = Math.hypot(x, z), a = Math.atan2(z, x), u = r / hexR(a, .95), w = corner(x, z) * smooth(1, .8, u), n = fbm(x * .9 + k * 7 + 40, z * .9 + 40, 2, 4);
   let h = TOP - smooth(.94, 1, u) * .2 - Math.max(0, u - 1) * 14;
@@ -254,13 +254,14 @@ export function createScene(canvas, opts = {}) {
   moonL.position.set(12, 30, -26); S.add(hemi, key, moonL);
   const std = o => new T.MeshStandardMaterial({ vertexColors: true, roughness: .85, ...o });
   const landMat = std({ normalMap: detail, normalScale: new T.Vector2(.9, .9), roughness: .93 }), leafMat = std({ side: T.DoubleSide }), solid = std({}), golden = std({ roughness: .3, metalness: .25, emissive: '#7a4a00', emissiveIntensity: .5 });
-  const G = { pine: pine(), rock: rock(), bloom: bloom(), hay: hay(), sheep: sheep(), kiln: kiln(), nugget: nugget(), stall: stall(), ring: hexRing(3.02, 3.52), flash: hexRing(0, 3.7), puff: new T.IcosahedronGeometry(1, 3), base: new T.CylinderGeometry(HEX * 1.055, HEX * 1.12, 1.2, 6).translate(0, -.24, 0) };
+  const G = { pine: pine(), rock: rock(), bloom: bloom(), hay: hay(), sheep: sheep(), kiln: kiln(), nugget: nugget(), stall: stall(), ring: hexRing(3.02, 3.52), flash: hexRing(0, 3.7), pad: new T.CylinderGeometry(1.12, 1.2, .3, 6).translate(0, -.1, 0), puff: new T.IcosahedronGeometry(1, 3), base: new T.CylinderGeometry(HEX * 1.055, HEX * 1.12, 1.2, 6).translate(0, -.24, 0) };
   const haloTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.18, 'rgba(255,255,255,.55)'); r.addColorStop(.5, 'rgba(255,255,255,.12)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); })();
   const halo = (color, size, o = .9) => { const s = new T.Sprite(new T.SpriteMaterial({ map: haloTex, color, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: o, fog: false })); s.scale.setScalar(size); return s; };
   const sand = new T.MeshStandardMaterial({ color: '#e2cb9d', roughness: .95, normalMap: detail, normalScale: new T.Vector2(.5, .5), flatShading: true });
   const diceMats = [1, 6, 2, 5, 3, 4].map(n => new T.MeshStandardMaterial({ map: dieTexture(n), roughness: .38, emissive: '#ffffff', emissiveIntensity: .0 })), dice = [0, 1].map(() => { const m = new T.Mesh(dieGeo(), diceMats); m.visible = false; m.castShadow = true; S.add(m); return m; });
-  const shadeMat = new T.MeshBasicMaterial({ color: '#06121f', transparent: true, opacity: .5, depthWrite: false, depthTest: false, side: T.DoubleSide }), cloudMat = new T.MeshStandardMaterial({ color: '#7d8c9c', roughness: 1, emissive: '#26323f', emissiveIntensity: .6 }), dripMat = new T.LineBasicMaterial({ color: '#cfe6f5', transparent: true, opacity: .5 });
-  let world = null, game = null, colors = COLORS, marks = [], roadsUp = [], owned = [], rings = [], tweens = [], raf = 0, last = 0, clock = 0, shake = 0, labels = null, moved = true, saver = false;
+  const padMat = new T.MeshStandardMaterial({ color: '#c3b8a6', roughness: .95 }), snowMat = new T.MeshStandardMaterial({ color: '#f4f9ff', roughness: .7, emissive: '#9fc4ea', emissiveIntensity: .22 }), flakeMat = new T.PointsMaterial({ color: '#ffffff', size: .22, transparent: true, opacity: .9, depthWrite: false });
+  const shadeMat = new T.MeshBasicMaterial({ color: '#06121f', transparent: true, opacity: .5, depthWrite: false, depthTest: false, side: T.DoubleSide }), cloudMat = new T.MeshStandardMaterial({ color: '#7d8c9c', roughness: 1, emissive: '#26323f', emissiveIntensity: .6, transparent: true, opacity: .82 }), dripMat = new T.LineBasicMaterial({ color: '#cfe6f5', transparent: true, opacity: .5 });
+  let world = null, game = null, colors = COLORS, marks = [], roadsUp = [], rings = [], tweens = [], raf = 0, last = 0, clock = 0, shake = 0, labels = null, moved = true, saver = false;
   const view = { mode: 'title', top: 0, bottom: 0, pos: new T.Vector3(), look: new T.Vector3(), ox: 0, oy: 0 };
 
   function free(o) { o.traverse(m => { if (m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); }
@@ -281,18 +282,17 @@ export function createScene(canvas, opts = {}) {
 
   function setGame(s, palette) {
     if (world) { S.remove(world); free(world); }
-    game = s; colors = palette || COLORS; world = new T.Group(); S.add(world); marks = s.tiles.map(() => null); owned = []; rings = []; roadsUp = s.links.map(() => null); tweens = []; dice.forEach(d => { d.visible = false; });
+    game = s; colors = palette || COLORS; world = new T.Group(); S.add(world); marks = s.map.corners.map(() => null); rings = []; roadsUp = s.map.edges.map(() => null); tweens = []; dice.forEach(d => { d.visible = false; });
     const L = { pine: [], rock: [], bloom: [], hay: [], sheep: [], kiln: [], nugget: [], stall: [] };
     s.tiles.forEach((t, k) => {
       const X = wx(t), Z = wz(t), rand = seeded(k * 13 + 5 + Math.round(Math.abs(t.x) * 10) + t.die), b = new T.Mesh(G.base, sand), g = new T.Mesh(land(t, k), landMat); b.position.set(X, 0, Z); g.position.set(X, 0, Z); b.receiveShadow = g.castShadow = g.receiveShadow = true; world.add(b, g);
-      const put = (list, n, size, min = .55, sink = 0, lim = .86) => { for (let i = 0, tries = 0; i < n && tries < 400; tries++) { const a = rand() * 6.283, r = hexR(a, .95) * mix(.35, lim, Math.sqrt(rand())), x = Math.cos(a) * r, z = Math.sin(a) * r; if (corner(x, z) < min || (t.market && Math.hypot(x - 1.75, z - 1.2) < .9) || (z > 1.5 && Math.abs(x) < 1.1)) continue; list.push([X + x, height(t.good, k, x, z) - sink, Z + z, rand() * 6.283, size * (.75 + rand() * .5)]); i++; } };
+      const put = (list, n, size, min = .55, sink = 0, lim = .86) => { for (let i = 0, tries = 0; i < n && tries < 400; tries++) { const a = rand() * 6.283, r = hexR(a, .95) * mix(.12, lim, Math.sqrt(rand())), x = Math.cos(a) * r, z = Math.sin(a) * r; if (corner(x, z) < min || (t.market && Math.hypot(x - 1.75, z - 1.2) < .9) || (z > .1 && Math.abs(x) < 1.35)) continue; list.push([X + x, height(t.good, k, x, z) - sink, Z + z, rand() * 6.283, size * (.75 + rand() * .5)]); i++; } };
       if (t.good === 'wood') put(L.pine, 34, 1.15, .4);
       if (t.good === 'cement') { put(L.rock, 8, 1.0, .3, .08, .9); L.kiln.push([X - 1.85, TOP, Z + 1.1, .2, .95]); }
       if (t.good === 'gold') put(L.nugget, 16, 1.0, .25, .05, .88);
       if (t.good === 'wool') { put(L.sheep, 8, 1.2, .3, 0, .82); put(L.pine, 2, .7, .5); }
-      if (t.good === 'wheat') { for (let z = -3.2; z < 3.1; z += .46) for (let x = -3; x < 3.1; x += .36) { const a = Math.atan2(z, x); if (corner(x, z) > .35 && Math.hypot(x, z) < hexR(a, .84) && !(t.market && Math.hypot(x - 1.75, z - 1.2) < .85) && !(z > 1.5 && Math.abs(x) < 1.1)) L.bloom.push([X + x + rand() * .08, height(t.good, k, x, z) - .02, Z + z, rand() * 6.3, 1.12 + rand() * .3]); } L.hay.push([X - 1.5, TOP, Z + 1.35, .5, 1.05]); }
+      if (t.good === 'wheat') { for (let z = -3.2; z < 3.1; z += .46) for (let x = -3; x < 3.1; x += .36) { const a = Math.atan2(z, x); if (corner(x, z) > .35 && Math.hypot(x, z) < hexR(a, .84) && !(t.market && Math.hypot(x - 1.75, z - 1.2) < .85) && !(z > .5 && Math.abs(x) < 1.3)) L.bloom.push([X + x + rand() * .08, height(t.good, k, x, z) - .02, Z + z, rand() * 6.3, 1.12 + rand() * .3]); } L.hay.push([X - 1.5, TOP, Z + 1.35, .5, 1.05]); }
       if (t.market) L.stall.push([X + 1.8, TOP, Z + 1.15, -.35, 1.15]);
-      const own = new T.Mesh(G.ring, new T.MeshStandardMaterial({ color: '#fff', roughness: .5, emissive: '#fff', emissiveIntensity: .35, side: T.DoubleSide })); own.position.set(X, TOP + .15, Z); own.visible = false; own.receiveShadow = true; world.add(own); owned.push(own);
       const ring = new T.Mesh(G.ring, new T.MeshBasicMaterial({ color: '#fff3c9', transparent: true, blending: T.AdditiveBlending, depthWrite: false, fog: false, side: T.DoubleSide })); ring.position.set(X, TOP + .2, Z); ring.visible = false; world.add(ring); rings.push(ring);
     });
     scatter(G.pine, leafMat, L.pine, true); scatter(G.rock, solid, L.rock, true); scatter(G.bloom, solid, L.bloom, true); scatter(G.hay, solid, L.hay); scatter(G.sheep, solid, L.sheep); scatter(G.kiln, solid, L.kiln); scatter(G.nugget, golden, L.nugget); scatter(G.stall, solid, L.stall);
@@ -304,20 +304,27 @@ export function createScene(canvas, opts = {}) {
     const key = s.storm ? 'r' + s.storm.row : ''; if (gale && gale.parent === world && galeKey === key) return; if (gale) { gale.removeFromParent(); gale = null; } galeKey = key; if (!key) return;
     gale = new T.Group(); s.tiles.forEach((t, k) => {
       if (t.row !== s.storm.row) return; const X = wx(t), Z = wz(t), rand = seeded(k + 3), dark = new T.Mesh(G.flash, shadeMat); dark.position.set(X, TOP + .12, Z); gale.add(dark);
-      for (let i = 0; i < 6; i++) { const m = new T.Mesh(G.puff, cloudMat); m.position.set(X - 2.6 + i * 1.05, TOP + 3.1 + rand() * .5, Z - 2.1 + rand() * .9); m.scale.set(1.25 + rand() * .5, .6 + rand() * .3, .9); gale.add(m); }
-      const p = []; for (let i = 0; i < 46; i++) { const x = X - 2.8 + rand() * 5.6, z = Z - 2.3 + rand() * 2.2, y = TOP + .2 + rand() * 2.4; p.push(x, y, z, x - .12, y + .6, z); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); gale.add(new T.LineSegments(g, dripMat));
+      for (let i = 0; i < 6; i++) { const m = new T.Mesh(G.puff, cloudMat); m.position.set(X - 2.1 + i * .84, TOP + 2.2 + rand() * .4, Z - 1.5 + rand() * .7); m.scale.set(1.0 + rand() * .3, .42 + rand() * .2, .7); gale.add(m); }
+      const p = []; for (let i = 0; i < 46; i++) { const x = X - 2.8 + rand() * 5.6, z = Z - 2.3 + rand() * 2.2, y = TOP + .2 + rand() * 1.6; p.push(x, y, z, x - .12, y + .6, z); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); gale.add(new T.LineSegments(g, dripMat));
     }); world.add(gale);
   }
+  let drift = null;
+  function snow(s) { // a white blanket that follows the ground, with flakes above it
+    const k = s.snow ? s.snow.tile : -1; if (drift && drift.parent === world && drift.k === k) return; if (drift) { drift.removeFromParent(); free(drift); drift = null; } if (k < 0) return;
+    const t = s.tiles[k], p = [], rand = seeded(k + 11), g = new T.BufferGeometry(); for (let i = 0; i < 90; i++) { const a = rand() * 6.283, r = hexR(a, .9) * Math.sqrt(rand()); p.push(Math.cos(a) * r, .6 + rand() * 3.4, Math.sin(a) * r); } g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+    drift = new T.Group(); drift.k = k; drift.position.set(wx(t), 0, wz(t)); const m = new T.Mesh(land(t, k), snowMat); m.position.y = .34; m.receiveShadow = true; drift.add(m, drift.flakes = new T.Points(g, flakeMat)); world.add(drift);
+  }
   function sync(s, quick) {
-    game = s; clouds(s);
-    s.tiles.forEach((t, k) => {
-      const want = t.owner < 0 ? '' : t.owner + '/' + t.level; if ((marks[k] ? marks[k].key : '') === want) return;
-      if (marks[k]) { world.remove(marks[k].o); free(marks[k].o); marks[k] = null; } owned[k].visible = !!want; if (!want) return;
-      const o = new T.Group(), city = t.level === 2, m = new T.Mesh((city ? cityModel : houseModel)(colors[t.owner]), solid), h = halo('#ffb650', city ? 4.4 : 2.6, .33), size = city ? 1.28 : 1.7; m.castShadow = m.receiveShadow = true; h.position.set(0, city ? 1.3 : .6, .9); o.add(m, h); o.position.set(wx(t), TOP, wz(t) - .1); o.scale.setScalar(size); world.add(o); marks[k] = { o, key: want }; owned[k].material.color.set(colors[t.owner]); owned[k].material.emissive.set(colors[t.owner]); if (!quick) rise(o, size);
+    game = s; clouds(s); snow(s);
+    s.map.corners.forEach((c, k) => {
+      const i = s.own[k], city = s.level[k] === 2, want = i < 0 ? '' : i + '/' + s.level[k]; if ((marks[k] ? marks[k].key : '') === want) return;
+      if (marks[k]) { world.remove(marks[k].o); free(marks[k].o); marks[k] = null; } if (!want) return;
+      const o = new T.Group(), m = new T.Mesh((city ? cityModel : houseModel)(colors[i]), solid), h = halo('#ffb650', city ? 4.4 : 2.6, .33), size = city ? 1.2 : 1.65; m.castShadow = m.receiveShadow = true; h.position.set(0, city ? 1.3 : .6, .9); o.add(m, h);
+      if (!city) { const pad = new T.Mesh(G.pad, padMat); pad.receiveShadow = true; o.add(pad); } o.position.set(c.x, TOP + .02, c.y - .1); o.scale.setScalar(size); world.add(o); marks[k] = { o, key: want }; if (!quick) rise(o, size);
     });
     s.roads.forEach((i, k) => {
       if ((roadsUp[k] ? roadsUp[k].i : -1) === i) return; if (roadsUp[k]) { world.remove(roadsUp[k].o); free(roadsUp[k].o); roadsUp[k] = null; } if (i < 0) return;
-      const [a, b] = s.links[k].map(n => s.tiles[n]), len = AP * 2 - 2.5, o = new T.Mesh(roadModel(len, colors[i]), solid); o.castShadow = o.receiveShadow = true; o.position.set((wx(a) + wx(b)) / 2, TOP + .03, (wz(a) + wz(b)) / 2); o.rotation.y = -Math.atan2(wz(b) - wz(a), wx(b) - wx(a)); world.add(o); roadsUp[k] = { o, i }; if (!quick) rise(o);
+      const [a, b] = s.map.edges[k].map(n => s.map.corners[n]), o = new T.Mesh(roadModel(HEX - .9, colors[i]), solid); o.castShadow = o.receiveShadow = true; o.position.set((a.x + b.x) / 2, TOP + .07, (a.y + b.y) / 2); o.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x); world.add(o); roadsUp[k] = { o, i }; if (!quick) rise(o);
     });
     R.shadowMap.needsUpdate = true;
   }
@@ -327,9 +334,9 @@ export function createScene(canvas, opts = {}) {
   /* two dice tumble in over the middle of the board and stop with the rolled faces towards the player */
   const faceQ = {}; [[1, 1, 0, 0], [6, -1, 0, 0], [2, 0, 1, 0], [5, 0, -1, 0], [3, 0, 0, 1], [4, 0, 0, -1]].forEach(([n, x, y, z]) => { faceQ[n] = new T.Quaternion().setFromUnitVectors(new T.Vector3(x, y, z), new T.Vector3(0, 0, 1)); });
   function roll(values, speed = 1) {
-    const right = new T.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), out = new T.Vector3(0, 0, 1).applyQuaternion(cam.quaternion), mid = new T.Vector3(0, 6, 0);
+    const right = new T.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), out = new T.Vector3(0, 0, 1).applyQuaternion(cam.quaternion), mid = new T.Vector3(0, 6, 0), z = zoom; if (z > 1) { const { h } = size(), c = new T.Vector3(0, 1 - 2 * (view.top + (h - view.top - view.bottom) / 2) / h, .5).unproject(cam).sub(cam.position).normalize(); mid.copy(cam.position).addScaledVector(c, (6 - cam.position.y) / c.y); } // when zoomed in, the dice land in the middle of what you can see
     return Promise.all(dice.map((d, n) => { const end = cam.quaternion.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(.34, n ? -.3 : .32, n ? -.12 : .16))).multiply(faceQ[values[n]]), ax = new T.Vector3(n ? 1 : .6, .7, n ? -.5 : .8).normalize(), spin = new T.Quaternion(), side = n ? 1 : -1; d.visible = true;
-      return tween(1500 / speed, v => { const k = Math.min(1, v / .62), e = 1 - Math.pow(1 - k, 3), hop = Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) * 5; d.position.copy(mid).addScaledVector(right, side * 3.1 + side * (1 - e) * 15).addScaledVector(up, hop + (1 - e) * 5).addScaledVector(out, 3); d.quaternion.copy(spin.setFromAxisAngle(ax, (1 - e) * 15)).multiply(end); d.scale.setScalar((v > .9 ? (1 - v) * 10 : 1) * 1.75 + .001); if (v >= 1) d.visible = false; }); }));
+      return tween(1500 / speed, v => { const k = Math.min(1, v / .62), e = 1 - Math.pow(1 - k, 3), hop = Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) * 5; d.position.copy(mid).addScaledVector(right, (side * 3.1 + side * (1 - e) * 15) / z).addScaledVector(up, (hop + (1 - e) * 5) / z).addScaledVector(out, 3); d.quaternion.copy(spin.setFromAxisAngle(ax, (1 - e) * 15)).multiply(end); d.scale.setScalar((v > .9 ? (1 - v) * 10 : 1) * 1.75 / z + .001); if (v >= 1) d.visible = false; }); }));
   }
   /* weather */
   const rain = (() => { const n = 700, p = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const x = hash(i, 1, 1) * 60 - 30, y = hash(i, 2, 1) * 40, z = hash(i, 3, 1) * 70 - 35; p.set([x, y, z, x + .25, y + 1.5, z], i * 6); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
@@ -347,7 +354,7 @@ export function createScene(canvas, opts = {}) {
     const { w, h } = size(); R.setPixelRatio(Math.min(devicePixelRatio || 1, saver ? 1.25 : 2) * quality); R.setSize(w, h, false); cam.aspect = w / h; place(true);
   }
   function boardPose() { // pull back until the whole sea fits between the top and bottom panels
-    const { w, h } = size(), dir = new T.Vector3(0, Math.sin(1.06), Math.cos(1.06)), c = new T.Vector3(0, 0, 0), top = view.top, room = h - view.top - view.bottom; cam.clearViewOffset(); cam.aspect = w / h; cam.updateProjectionMatrix();
+    const { w, h } = size(), dir = new T.Vector3(0, Math.sin(1.06), Math.cos(1.06)), c = new T.Vector3(0, 0, 0), top = view.top, room = h - view.top - view.bottom; cam.clearViewOffset(); if (view.mode === 'title') zoom = 1; cam.aspect = w / h; cam.updateProjectionMatrix();
     let lo = 20, hi = 260, box;
     const fit = d => { cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(); let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const t of game.tiles) for (const [dx, y, dz] of [[-3.75, .4, 0], [3.75, .4, 0], [0, .6, -4.5], [0, 1.6, -3.2], [0, 0, 4.7]]) { v3.set(wx(t) + dx, y, wz(t) + dz).project(cam); x0 = Math.min(x0, v3.x); x1 = Math.max(x1, v3.x); y0 = Math.min(y0, v3.y); y1 = Math.max(y1, v3.y); } box = { x0, x1, y0, y1 }; return (x1 - x0) / 2 * w <= w - 4 && (y1 - y0) / 2 * h <= room; };
     for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (fit(m)) hi = m; else lo = m; } fit(hi);
@@ -355,18 +362,25 @@ export function createScene(canvas, opts = {}) {
   }
   function titlePose() { return { pos: new T.Vector3(1.5, 6.4, 25), look: new T.Vector3(.4, 3.1, 0), ox: 0, oy: size().h * .02 }; }
   function set(p) { view.pos.copy(p.pos); view.look.copy(p.look); view.ox = p.ox; view.oy = p.oy; apply(); }
-  function apply() { const { w, h } = size(); cam.position.copy(view.pos); cam.lookAt(view.look); cam.setViewOffset(w, h, view.ox, view.oy, w, h); cam.updateMatrixWorld(); moved = true; }
+  /* zoom keeps the camera still and enlarges the picture, so everything on the map stays where the eye expects it */
+  let zoom = 1, panX = 0, panY = 0, lively = 0; const ZOOM = 3.2;
+  function settle() { const { w, h } = size(); panX = clamp(panX, 0, w * (zoom - 1)); panY = clamp(panY, (zoom - 1) * view.top, (zoom - 1) * (h - view.bottom)); lively = performance.now() + 250; apply(); }
+  function zoomTo(z, x, y) { z = clamp(z, 1, ZOOM); const { w, h } = size(); if (x == null) { x = w / 2; y = view.top + (h - view.top - view.bottom) / 2; } panX = z * (x + panX) / zoom - x; panY = z * (y + panY) / zoom - y; zoom = z; settle(); }
+  function glide(z, x, y) { const a = zoom; z = clamp(z, 1, ZOOM); tween(220, v => zoomTo(a + (z - a) * (1 - Math.pow(1 - v, 3)), x, y)); }
+  function panBy(x, y) { panX -= x; panY -= y; settle(); }
+  function apply() { const { w, h } = size(); cam.position.copy(view.pos); cam.lookAt(view.look); cam.setViewOffset(w * zoom, h * zoom, view.ox * zoom + panX, view.oy * zoom + panY, w, h); cam.updateMatrixWorld(); moved = true; }
   const moonAt = { title: new T.Vector3(.055, .062, -1).normalize(), board: new T.Vector3(.20, 1.02, -.86).normalize() };
   U.uMoonDir.value.copy(moonAt.title);
   function place() { if (!game) return; set(view.mode === 'title' ? titlePose() : boardPose()); U.uMoonDir.value.copy(moonAt[view.mode]); }
   function setView(mode, o = {}) {
+    if (mode === 'title' || view.mode === 'title') { zoom = 1; panX = panY = 0; }
     const from = { pos: view.pos.clone(), look: view.look.clone(), ox: view.ox, oy: view.oy }, was = view.mode, md = U.uMoonDir.value.clone(); view.mode = mode; if (o.top != null) { view.top = o.top; view.bottom = o.bottom; }
     const to = mode === 'title' ? titlePose() : boardPose(); if (!o.ms || was === mode && !o.force) { set(to); U.uMoonDir.value.copy(moonAt[mode]); return Promise.resolve(); }
     set(from); return tween(o.ms, v => { const e = v < .5 ? 4 * v * v * v : 1 - Math.pow(2 - 2 * v, 3) / 2; view.pos.lerpVectors(from.pos, to.pos, e); view.pos.y += Math.sin(e * Math.PI) * 5; view.look.lerpVectors(from.look, to.look, e); view.ox = mix(from.ox, to.ox, e); view.oy = mix(from.oy, to.oy, e); U.uMoonDir.value.copy(md).lerp(moonAt[mode], e).normalize(); apply(); });
   }
   function project(x, y, z) { const { w, h } = size(); v3.set(x, y, z).project(cam); return { x: (v3.x + 1) / 2 * w, y: (1 - v3.y) / 2 * h }; }
   const spot = (k, y = 0, dz = 0) => project(wx(game.tiles[k]), y, wz(game.tiles[k]) + dz);
-  const mid = k => { const [a, b] = game.links[k].map(n => game.tiles[n]); return project((wx(a) + wx(b)) / 2, TOP, (wz(a) + wz(b)) / 2); };
+  const nook = (k, y = TOP) => project(game.map.corners[k].x, y, game.map.corners[k].y), mid = k => { const [a, b] = game.map.edges[k].map(n => game.map.corners[n]); return project((a.x + b.x) / 2, TOP, (a.y + b.y) / 2); };
   function pickTile(x, y) { let best = -1, bd = 1e9; game.tiles.forEach((t, k) => { const p = spot(k, TOP), e = project(wx(t) + AP, TOP, wz(t)), d = Math.hypot(p.x - x, (p.y - y) * 1.12); if (d < bd && d < (e.x - p.x) * 1.12) { bd = d; best = k; } }); return best; }
 
   /* frame loop: full speed while something moves, half speed when the sea is just idling */
@@ -379,10 +393,11 @@ export function createScene(canvas, opts = {}) {
     rings.forEach(r => { if (r.visible) { r.material.opacity = .6 + .35 * Math.sin(clock * 3.6); } });
     if (lanterns.visible) for (const s of lanterns.children) { const d = s.userData, y = (d.o + clock * d.v) % 14; s.position.set(d.x + Math.sin(clock * .3 + d.o) * 1.2, y + .5, d.z); s.material.opacity = .95 * smooth(0, 1.5, y) * smooth(14, 10, y); }
     if (view.mode === 'title' && !tweens.length && game) { const p = titlePose(); view.pos.set(p.pos.x + Math.sin(clock * .11) * 1.2, p.pos.y + Math.sin(clock * .17) * .25, p.pos.z); view.look.copy(p.look); view.ox = 0; view.oy = p.oy; apply(); }
+    if (drift) drift.flakes.position.y = -(clock * .5 % .8);
     R.render(S, cam); if (moved && labels) { moved = false; labels(); }
   }
   function loop(now) {
-    raf = requestAnimationFrame(loop); const gap = now - last; if (!tweens.length && gap < (saver ? 48 : 30)) return; if (!world) { last = now; return; }
+    raf = requestAnimationFrame(loop); const gap = now - last; if (!tweens.length && now > lively && gap < (saver ? 48 : 30)) return; if (!world) { last = now; return; }
     last = now; step(Math.min(.1, gap / 1000));
     if (opts.fixedQuality) return; frames++; slow += gap; if (frames === 45) { const avg = slow / 45; frames = slow = 0; if (avg > 52 && quality > .55) { quality -= .15; resize(); } } // steps detail down on older phones
   }
@@ -390,5 +405,5 @@ export function createScene(canvas, opts = {}) {
   function stop() { cancelAnimationFrame(raf); raf = 0; }
   document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
   addEventListener('resize', resize); resize();
-  return { setGame, sync, roll, highlight, pulse, weather, moon, setView, spot, mid, pickTile, start, stop, step, resize, onMove: f => { labels = f; moved = true; }, setSaver: v => { saver = v; resize(); }, info: R.info };
+  return { setGame, sync, roll, highlight, pulse, weather, moon, setView, spot, nook, mid, pickTile, zoomTo, glide, panBy, get zoom() { return zoom; }, start, stop, step, resize, onMove: f => { labels = f; moved = true; }, setSaver: v => { saver = v; resize(); }, info: R.info };
 }

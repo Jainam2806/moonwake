@@ -22,6 +22,7 @@ const S = {
   house: () => { knock(0); knock(.14, 220); bell(784, .32, .13); }, city: () => { knock(0); knock(.12, 210); knock(.24, 235); [523.3, 784, 1046.5].forEach((f, i) => bell(f, .42 + i * .13, .13)); },
   trade: () => { bell(880, 0, .09); bell(1174.7, .1, .09); }, deliver: () => [587.3, 740, 880, 1174.7].forEach((f, i) => bell(f, i * .1, .11)),
   storm: () => { tone(70, 0, 1.4, .4, 'sawtooth', 32); tone(48, .15, 1.6, .4, 'triangle', 28); },
+  snow: () => [1568, 1318.5, 1760, 1174.7].forEach((f, i) => tone(f, i * .12, .9, .035)),
   win: () => [523.3, 659.3, 784, 1046.5, 1318.5, 1568].forEach((f, i) => bell(f, i * .16, .14)), lose: () => [523.3, 466.2, 392, 311.1].forEach((f, i) => bell(f, i * .24, .10)),
 };
 export function play(n) { if (!ctx || !on || ctx.state !== 'running') return; try { S[n](); } catch (e) {} }

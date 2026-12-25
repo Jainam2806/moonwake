@@ -1,6 +1,6 @@
 # Moonwake
 
-An original offline strategy game for one player against one to three computer rivals, at four levels. Every game deals a new coast of numbered hexagons. Roll two dice and choose whether both numbers pay or their total pays double, for everyone. Doubles send a storm over a row. Spend wood, cement, wool, wheat and gold on roads, houses, cities and cards, trade, and deliver orders to reach the target first.
+An original offline strategy game for one player against one to three computer rivals, at four levels. Every game deals a new coast of numbered hexagons. Houses and cities stand on the corners, roads run along the edges. Roll two dice and choose whether both numbers pay or their total pays double, for everyone. The swap rate jumps between 8:1 and 1:1, snow and storms close hexagons, and you choose how many points win.
 
 Play: https://jainam2806.github.io/moonwake/
 
