@@ -1,31 +1,33 @@
 /* Screens, controls and turn flow. The rules live in engine.js, the picture in scene.js. */
-import { createScene, moonImage, COLORS } from './scene.js';
-import { ICON, DEFS } from './icons.js';
+import { createScene, COLORS } from './scene.js';
+import { ICON, DEFS, die, num } from './icons.js';
 import * as snd from './audio.js';
-const M = window.Moonwake, $ = id => document.getElementById(id), SAVE = 'moonwake.game.v1', PREF = 'moonwake.prefs.v1';
+const M = window.Moonwake, $ = id => document.getElementById(id), SAVE = 'moonwake.game.v4', PREF = 'moonwake.prefs.v1';
 document.body.insertAdjacentHTML('afterbegin', DEFS);
 
-const GOOD = { kelp: 'Kelp', shell: 'Shell', resin: 'Resin', copper: 'Copper' };
-const MOON = ['New moon', 'Rising sliver', 'Rising swell', 'Full moon', 'Fading swell', 'Last sliver'], SHORT = ['New', 'Rising sliver', 'Rising swell', 'Full', 'Fading swell', 'Last sliver'];
+const GOOD = { wood: 'Wood', cement: 'Cement', wool: 'Wool', wheat: 'Wheat', gold: 'Gold' };
+const LAND = { wood: 'Forest', cement: 'Quarry', wool: 'Pasture', wheat: 'Wheat field', gold: 'Gold mine' };
 const LEVEL = { deckhand: ['Deckhand', 'Easy. Plays loosely and accepts most trades.'], sailor: ['Sailor', 'Medium. Has a plan, makes some mistakes.'], captain: ['Captain', 'Hard. Plans well and watches your score.'], legend: ['Legend', 'Expert. Plays each turn ahead before choosing.'] };
 const RIVALS = ['Odessa', 'Brine', 'Tamsin', 'Corrow'];
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const goodIcon = k => `<i>${ICON[k]}</i>`;
 const costHTML = c => `<span class="cost">${M.GOODS.filter(k => c[k]).map(k => c[k] + goodIcon(k)).join('')}</span>`;
 const needHTML = (c, p) => `<span class="needs">${M.GOODS.filter(k => c[k]).map(k => `<span class="${p && p.goods[k] < c[k] ? 'lack' : ''}">${goodIcon(k)}${p ? Math.min(p.goods[k], c[k]) + '/' : ''}${c[k]}</span>`).join('')}</span>`;
-const moonURL = {}; const moonPic = (n, px = 96) => moonURL[n + '/' + px] || (moonURL[n + '/' + px] = moonImage(n, px).toDataURL());
+const pts = n => n + (n === 1 ? ' point' : ' points');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- saved things ---------- */
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
-const prefs = Object.assign({ sound: true, fast: false, saver: false, rivals: 2, levels: ['sailor', 'captain', 'sailor'], target: 18, hue: 0, seen: false, won: {} }, read(PREF) || {});
+const prefs = Object.assign({ sound: true, fast: false, saver: false, rivals: 2, levels: ['sailor', 'captain', 'sailor'], target: 22, hue: 0, seen: false, won: {} }, read(PREF) || {});
+if (![15, 22, 30].includes(prefs.target)) prefs.target = 22;
+try { localStorage.removeItem('moonwake.game.v1'); } catch (e) {}
 const savePrefs = () => write(PREF, prefs);
-function save() { if (!G) return; if (G.phase === 'over') { try { localStorage.removeItem(SAVE); } catch (e) {} return; } const s = Object.assign({}, G); delete s.dist; if (!write(SAVE, { state: s, feed: feed.slice(-6) }) && !save.told) { save.told = true; toast('This browser is not letting the game save.'); } }
-function loadSave() { const d = read(SAVE); return d && d.state && d.state.v === 1 && d.state.phase !== 'over' ? d : null; }
+function save() { if (!G) return; if (G.phase === 'over') { try { localStorage.removeItem(SAVE); } catch (e) {} return; } const s = Object.assign({}, G); if (!write(SAVE, { state: s, feed: feed.slice(-6) }) && !save.told) { save.told = true; toast('This browser is not letting the game save.'); } }
+function loadSave() { const d = read(SAVE); return d && d.state && d.state.v === 4 && d.state.phase !== 'over' ? d : null; }
 
 /* ---------- state of the screen ---------- */
-let G = null, busy = false, undo = [], feed = [], hurry = false, chosen = -1, sceneReady = null, runId = 0, onTitle = true, showing = false;
+let G = null, busy = false, undo = [], feed = [], hurry = false, chosen = -1, mode = '', gale = -1, runId = 0, onTitle = true, showing = false;
 const me = 0, myTurn = () => G && G.phase !== 'over' && !G.players[G.turn].bot && !G.pending;
 const palette = s => s.players.map(p => COLORS[p.hue]);
 const color = i => COLORS[G.players[i].hue], nameOf = i => i === me ? 'You' : G.players[i].name;
@@ -45,10 +47,9 @@ function closeSheet() { $('sheet').hidden = $('shade').hidden = true; $('sheet')
 $('shade').onclick = () => sheetClose && sheetClose();
 
 /* ---------- title ---------- */
-function titleScene() { // a posed corner of the sea behind the title
-  const s = M.newGame({ seed: 5, players: [0, 1, 2].map(i => ({ name: '', bot: 'sailor', hue: [0, 1, 2][i] })) }), I = (x, y, good, owner = -1, level = 0) => ({ x, y, good, moon: 0, owner, level, market: false });
-  s.islets = [I(150, 262, 'resin', 0, 2), I(28, 95, 'copper', 1, 1), I(262, 120, 'shell', 2, 1), I(215, -20, 'copper'), I(-70, -60, 'resin'), I(228, 372, 'kelp')]; s.near = s.islets.map(() => []); s.lanes = []; s.title = true; s.showcase = 0;
-  s.players[0].at = 0; s.players[1].at = 1; s.players[2].at = 2; return s;
+function titleScene() { // a posed stretch of coast behind the title
+  const s = M.newGame({ seed: 5, players: [0, 1, 2].map(i => ({ name: '', bot: 'sailor', hue: i })) }), A = Math.sqrt(3) * 4, I = (x, y, good, owner = -1, level = 0, market = false) => ({ x: x * A, y: y * 6, good, die: 1, owner, level, market });
+  s.tiles = [I(0, 0, 'wheat', 0, 2), I(-1, 0, 'wood'), I(1, 0, 'cement'), I(-.5, -1, 'gold', 1, 1), I(.5, -1, 'wood'), I(-.5, 1, 'wool', 0, 1), I(1.5, -1, 'wool', 2, 2), I(-1.5, -1, 'wheat', 1, 1)]; s.links = [[0, 5], [0, 2]]; s.roads = [0, 0]; s.near = s.tiles.map(() => []); return s;
 }
 async function showTitle(first) {
   onTitle = true; runId++; G = null; closeSheet(); hideInfo(); $('game').hidden = true; $('labels').innerHTML = ''; if (!first) { $('curtain').classList.remove('gone'); await wait(350); }
@@ -56,7 +57,7 @@ async function showTitle(first) {
 }
 function titleButtons() {
   const d = loadSave(); let h = '';
-  if (d) { const s = d.state; h += `<button class="btn main" id="resume">Continue<small>Round ${Math.max(1, s.round)}, you have ${M.glow(s, 0)} of ${s.target} glow</small></button>`; }
+  if (d) { const s = d.state; h += `<button class="btn main" id="resume">Continue<small>Round ${Math.max(1, s.round)}, you have ${M.points(s, 0)} of ${s.target} points</small></button>`; }
   h += `<button class="btn ${d ? '' : 'main'}" id="new">New game</button><button class="btn" id="how">How to play</button>`; $('titleButtons').innerHTML = h;
   if (d) $('resume').onclick = () => { tapSound(); begin(d.state, d.feed); }; $('new').onclick = () => { tapSound(); newGameSheet(); }; $('how').onclick = () => { tapSound(); howTo(); };
 }
@@ -67,9 +68,9 @@ function newGameSheet() {
   const draw = root => {
     const h = `<h3>Rivals</h3>${seg('count', [[1, 'One'], [2, 'Two'], [3, 'Three']], prefs.rivals)}
       ${Array.from({ length: prefs.rivals }, (_, i) => `<div><h3>${RIVALS[i]}</h3>${seg('lv' + i, M.LEVELS.map(l => [l, LEVEL[l][0]]), prefs.levels[i])}<p style="font-size:14px;margin-top:4px" id="ld${i}">${LEVEL[prefs.levels[i]][1]}</p></div>`).join('')}
-      <h3>Race to</h3>${seg('len', [[12, '12 glow<br>Short'], [18, '18 glow<br>Standard'], [24, '24 glow<br>Long']], prefs.target)}
-      <h3>Your sail</h3><div class="sails">${COLORS.map((c, i) => `<button data-i="${i}" style="--c:${c}" aria-label="${['Coral', 'Gold', 'Violet', 'Mint'][i]}" aria-pressed="${i === prefs.hue}"></button>`).join('')}</div>
-      ${loadSave() ? '<p style="font-size:14px">Starting a new game replaces the one you saved.</p>' : ''}<button class="btn main" id="go">Set sail</button>`;
+      <h3>Race to</h3>${seg('len', [[15, '15 points<br>Short'], [22, '22 points<br>Standard'], [30, '30 points<br>Long']], prefs.target)}
+      <h3>Your colour</h3><div class="sails">${COLORS.map((c, i) => `<button data-i="${i}" style="--c:${c}" aria-label="${['Coral', 'Gold', 'Violet', 'Mint'][i]}" aria-pressed="${i === prefs.hue}"></button>`).join('')}</div>
+      ${loadSave() ? '<p style="font-size:14px">Starting a new game replaces the one you saved.</p>' : ''}<button class="btn main" id="go">Start game</button>`;
     root.querySelector('.body').innerHTML = h; bindSeg(root, 'count', v => { prefs.rivals = +v; savePrefs(); draw(root); }); bindSeg(root, 'len', v => { prefs.target = +v; savePrefs(); });
     for (let i = 0; i < prefs.rivals; i++) bindSeg(root, 'lv' + i, v => { prefs.levels[i] = v; savePrefs(); root.querySelector('#ld' + i).textContent = LEVEL[v][1]; });
     root.querySelector('.sails').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.hue = +b.dataset.i; savePrefs(); [...b.parentNode.children].forEach(x => x.setAttribute('aria-pressed', x === b)); };
@@ -80,9 +81,9 @@ function newGameSheet() {
 
 /* ---------- starting and resuming ---------- */
 async function begin(state, oldFeed) {
-  const id = ++runId; closeSheet(); G = state; feed = oldFeed || []; undo = []; busy = true; hurry = false; chosen = -1; save();
+  const id = ++runId; closeSheet(); G = state; feed = oldFeed || []; undo = []; busy = true; hurry = false; chosen = -1; mode = ''; save();
   $('curtain').classList.remove('gone'); await wait(380); if (id !== runId) return; onTitle = false; $('title').hidden = true; $('game').hidden = false;
-  sea.setGame(G, palette(G)); sea.weather(G.weather); sea.moon(G.moon); makeTags(); render(); sea.setView('board', insets()); $('curtain').classList.add('gone'); await wait(250); if (id !== runId) return; busy = false; render(); next();
+  sea.setGame(G, palette(G)); sea.weather('clear'); makeTags(); render(); sea.setView('board', insets()); $('curtain').classList.add('gone'); await wait(250); if (id !== runId) return; busy = false; render(); next();
   if (!prefs.seen) { prefs.seen = true; savePrefs(); howTo(true); }
 }
 const insets = () => { const p = $('panel').offsetHeight; document.documentElement.style.setProperty('--ph', p + 'px'); return { top: $('top').offsetHeight - 14, bottom: p + 4 }; };
@@ -90,42 +91,44 @@ function next() {
   if (!G || busy) return; const id = runId;
   if (G.phase === 'over') return results(); if (G.pending) return askMe(); if (!G.players[G.turn].bot) return;
   busy = true; const pace = hurry ? 60 : prefs.fast ? 260 : 620;
-  setTimeout(async () => { while (id === runId && (document.hidden || showing)) await wait(300); if (id !== runId) return; busy = false; const m = M.botMove(G); await run(m) || (G && id === runId && await run(G.phase === 'moon' ? { t: 'moon', n: 1 } : { t: 'end' })); }, pace);
+  setTimeout(async () => { while (id === runId && (document.hidden || showing)) await wait(300); if (id !== runId) return; busy = false; const m = M.botMove(G); await run(m) || (G && id === runId && await run({ t: 'end' })); }, pace);
 }
 async function run(a) { // every move, yours or a rival's, goes through here
-  if (busy || !G) return false; const id = runId, mine = !G.players[G.turn].bot, before = mine && a.t !== 'answer' ? M.clone(Object.assign({}, G, { dist: null })) : null, r = M.act(G, a);
+  if (busy || !G) return false; const id = runId, mine = !G.players[G.turn].bot, before = mine && a.t !== 'answer' ? M.clone(G) : null, r = M.act(G, a);
   if (!r.ok) { if (mine) { snd.play('no'); toast(r.why); } return false; }
-  if (before) { if (['deliver', 'offer', 'end', 'home'].includes(a.t)) undo = []; else undo.push(before); }
-  busy = true; save(); hideInfo(); await perform(r.ev, mine); if (id !== runId) return true; busy = false; if (mine && G.turn !== me) hurry = false; render(); next(); return true;
+  if (before) { if (['deliver', 'offer', 'end', 'home', 'roll', 'choose', 'storm', 'card'].includes(a.t) || (a.t === 'play' && a.b === 'gambler')) undo = []; else undo.push(before); }
+  busy = true; mode = ''; save(); hideInfo(); await perform(r.ev, mine); if (id !== runId) return true; busy = false; if (mine && G.turn !== me) hurry = false; render(); next(); return true;
 }
 
 /* ---------- showing what happened ---------- */
 const listGoods = g => M.GOODS.filter(k => g[k]).map(k => g[k] + ' ' + k).join(', ');
-const isletName = k => G.islets[k].name;
+const tileName = k => G.tiles[k].name;
 function say(t) { feed.push(t); if (feed.length > 30) feed.shift(); const f = $('feed'); if (f) f.innerHTML = feedHTML(); }
 const feedHTML = () => feed.slice(-4).map(x => `<p>${esc(x)}</p>`).join('');
+function payOut(test, got, quick) { sea.pulse(G.tiles.map((t, k) => test(t) ? k : -1).filter(k => k >= 0)); tagsFor(test); G.tiles.forEach((t, k) => { if (test(t) && t.owner >= 0) fly(k, t.good, t.owner); }); if (M.total(got[me])) { say(`You collected ${listGoods(got[me])}.`); setTimeout(() => snd.play('goods'), 450 / quick); } }
 async function perform(ev, mine) {
-  const quick = mine ? 1 : hurry ? 4 : prefs.fast ? 1.9 : 1.15, W = nameOf, s = i => i === me ? '' : 's', id = runId;
+  const quick = mine ? 1 : hurry ? 4 : prefs.fast ? 1.9 : 1.15, W = nameOf, id = runId;
   for (const e of ev) {
     if (id !== runId) return;
-    if (e.e === 'moon') {
-      sea.moon(e.moon); snd.play('moon'); sea.pulse(G.islets.map((t, k) => t.moon === e.moon ? k : -1).filter(k => k >= 0)); tagsFor(e.moon);
-      say(`${W(e.i)} turned the moon: ${MOON[e.moon].toLowerCase()}.`); const g = e.got[me]; if (M.total(g)) say(`Your lamps brought in ${listGoods(g)}.`);
-      G.islets.forEach((t, k) => { if (t.moon === e.moon && t.owner >= 0) fly(k, t.good, t.owner); }); if (M.total(g)) setTimeout(() => snd.play('goods'), 450 / quick); await wait(950 / quick); tagsFor(-1);
-    } else if (e.e === 'sail') { snd.play('sail'); if (mine) render(true); say(`${W(e.i)} sailed to ${isletName(e.to)}.`); await sea.sail(e.i, e.from, e.to, quick); }
-    else if (e.e === 'gather') { snd.play('goods'); fly(e.at, e.good, e.i); say(`${W(e.i)} gathered ${e.n} ${e.good}.`); await wait(450 / quick); }
-    else if (e.e === 'lamp') { sea.sync(G); snd.play('lamp'); plus(e.at, '+1'); say(`${W(e.i)} lit a lamp on ${isletName(e.at)}.`); await wait(850 / quick); }
-    else if (e.e === 'tower') { sea.sync(G); snd.play('tower'); plus(e.at, '+2'); sea.pulse([e.at], '#ffd98a'); say(`${W(e.i)} raised a lighthouse on ${isletName(e.at)}.`); await wait(1000 / quick); }
-    else if (e.e === 'deliver') { snd.play('deliver'); plus(e.at, '+' + e.n); sea.pulse([e.at], '#ffd98a'); say(`${W(e.i)} delivered an order to ${isletName(e.at)} for ${e.n} glow.`); await wait(850 / quick); }
-    else if (e.e === 'sails') { snd.play('lamp'); say(`${W(e.i)} fitted tall sails.`); await wait(350 / quick); } else if (e.e === 'hold') { snd.play('lamp'); say(`${W(e.i)} built a deep hold.`); await wait(350 / quick); }
-    else if (e.e === 'row') { snd.play('sail'); say(`${W(e.i)} put the crew to the oars.`); }
+    if (e.e === 'roll') { snd.play('dice'); say(`${W(e.i)} rolled ${e.dice[0]} and ${e.dice[1]}.`); lastRoll(e.dice); await sea.roll(e.dice, quick * (still ? 3 : 1)); if (id !== runId) return; await wait(250 / quick); }
+    else if (e.e === 'choose') { const sum = e.dice[0] + e.dice[1], all = e.how === 'total', hit = t => (all ? t.die === sum : e.dice.includes(t.die)) && !M.stormy(G, t); say(all ? `${W(e.i)} chose the total, ${sum}. It pays double.` : `${W(e.i)} chose both numbers, ${e.dice[0]} and ${e.dice[1]}.`); payOut(hit, e.got, quick); await wait(1100 / quick); tagsFor(null); }
+    else if (e.e === 'storm') { snd.play('storm'); sea.sync(G); makeTags(); say(`${W(e.i)} sent a storm over ${G.tiles.filter(t => t.row === e.row).length} hexagons.`); await wait(1000 / quick); }
+    else if (e.e === 'foreman') { snd.play('goods'); G.tiles.forEach((t, k) => { if (t.owner === e.i && t.good === e.good) fly(k, t.good, e.i); }); say(`${W(e.i)} collected ${listGoods(e.got) || 'nothing'} with the Foreman.`); await wait(800 / quick); }
+    else if (e.e === 'pick') { snd.play('goods'); say(`${W(e.i)} took 1 ${e.good}.`); await wait(300 / quick); }
+    else if (e.e === 'road') { sea.sync(G); snd.play('road'); say(`${W(e.i)} built a road to ${tileName(e.to)}.`); if (e.n > 0) { plus(e.to, e.n); say(`${W(e.i)} reached a market for ${pts(e.n)}.`); } await wait(700 / quick); }
+    else if (e.e === 'house') { sea.sync(G); snd.play('house'); plus(e.at, 1); say(`${W(e.i)} built a house on ${tileName(e.at)}.`); await wait(800 / quick); }
+    else if (e.e === 'city') { sea.sync(G); snd.play('city'); plus(e.at, 2); sea.pulse([e.at], '#ffd98a'); say(`${W(e.i)} built a city on ${tileName(e.at)}.`); await wait(1000 / quick); }
+    else if (e.e === 'deliver') { snd.play('deliver'); plus(e.at, e.n); sea.pulse([e.at], '#ffd98a'); say(`${W(e.i)} delivered an order to ${tileName(e.at)} for ${pts(e.n)}.`); await wait(850 / quick); }
+    else if (e.e === 'card') { snd.play('trade'); say(e.i === me ? `You drew the ${M.CARD[e.b].name}.` : `${W(e.i)} bought a card.`); if (e.i === me) toast(`You drew the ${M.CARD[e.b].name}. You can play it from your next turn.`); await wait(350 / quick); }
+    else if (e.e === 'play') { snd.play('trade'); say(`${W(e.i)} played the ${M.CARD[e.b].name}.`); await wait(450 / quick); }
     else if (e.e === 'swap') { snd.play('trade'); say(`${W(e.i)} swapped ${e.r} ${e.give} for 1 ${e.get}.`); await wait(300 / quick); }
     else if (e.e === 'trade') { if (e.yes) { snd.play('trade'); say(`${W(e.i)} traded ${listGoods(e.give)} to ${e.to === me ? 'you' : W(e.to)} for ${listGoods(e.get)}.`); } else if (mine || e.i === me) say(`${W(e.to)} turned the trade down.`); await wait(300 / quick); }
-    else if (e.e === 'end') { if (M.total(e.lost)) { say(`${W(e.i)} lost ${listGoods(e.lost)} overboard.`); if (e.i === me) toast(`Your hold was full: ${listGoods(e.lost)} went overboard.`); } }
-    else if (e.e === 'round') { const w = M.WEATHER[e.weather]; sea.weather(e.weather); makeTags(); if (e.round > 0) say(`Round ${e.round}. ${w.name}: ${w.text}`); }
+    else if (e.e === 'end') { if (M.total(e.lost)) { say(`${W(e.i)} had too much to store and lost ${listGoods(e.lost)}.`); if (e.i === me) toast(`Your store was full. You lost ${listGoods(e.lost)}.`); } }
+    else if (e.e === 'round') { makeTags(); if (e.round > 1) say(`Round ${e.round} begins.`); }
   }
   if (G && id === runId) sea.sync(G, false);
 }
+let rolled = null; function lastRoll(d) { rolled = d; }
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function fly(k, good, i) {
   if (still || !G) return; const p = sea.spot(k, 1), el = document.createElement('div'); el.className = 'fly'; el.innerHTML = ICON[good]; $('fx').append(el);
@@ -133,98 +136,111 @@ function fly(k, good, i) {
   const x = to.left + (i === me ? 20 : to.width / 2) - 13, y = to.top + to.height / 2 - 13, a = `translate(${p.x - 13}px,${p.y - 26}px)`;
   el.animate([{ transform: a + ' scale(.3)', opacity: 0 }, { transform: `translate(${p.x - 13}px,${p.y - 52}px) scale(1.35)`, opacity: 1, offset: .35, easing: 'ease-in' }, { transform: `translate(${x}px,${y}px) scale(.8)`, opacity: .9 }], { duration: hurry ? 300 : 900 }).onfinish = () => { el.remove(); if (i === me) { const c = document.querySelector(`.good[data-k=${good}]`); if (c) c.classList.add('bump'); } };
 }
-function plus(k, text) { const p = sea.spot(k, 3), el = document.createElement('div'); el.className = 'plus'; el.textContent = text + ' glow'; $('fx').append(el); el.animate([{ transform: `translate(${p.x - 30}px,${p.y}px) scale(.6)`, opacity: 0 }, { transform: `translate(${p.x - 30}px,${p.y - 26}px)`, opacity: 1, offset: .3 }, { transform: `translate(${p.x - 30}px,${p.y - 58}px)`, opacity: 0 }], { duration: 1500 }).onfinish = () => el.remove(); }
+function plus(k, text) { const p = sea.spot(k, 3), el = document.createElement('div'); el.className = 'plus'; el.textContent = '+' + text; $('fx').append(el); el.animate([{ transform: `translate(${p.x - 14}px,${p.y}px) scale(.6)`, opacity: 0 }, { transform: `translate(${p.x - 14}px,${p.y - 26}px)`, opacity: 1, offset: .3 }, { transform: `translate(${p.x - 14}px,${p.y - 58}px)`, opacity: 0 }], { duration: 1500 }).onfinish = () => el.remove(); }
 
-/* ---------- labels on the sea ---------- */
-function makeTags() { if (!G) return; $('labels').innerHTML = G.islets.map((t, k) => { const o = G.orders.find(o => o.at === k); return `<div class="tag" data-k="${k}"><i class="moonpic" style="background-image:url(${moonPic(t.moon)})"></i><i>${ICON[t.good]}</i>${o ? `<b>${o.glow + (G.weather === 'festival' ? 1 : 0)}★</b>` : ''}${t.market ? '<u>2:1</u>' : ''}</div>`; }).join(''); styleTags(); placeTags(); }
-function styleTags() { document.querySelectorAll('.tag').forEach((el, k) => { const o = G.islets[k].owner; el.style.setProperty('--c', o < 0 ? '#ffffff3d' : color(o)); }); }
-function placeTags() { if (!G) return; document.querySelectorAll('.tag').forEach((el, k) => { const p = sea.spot(k, 0, 2.95); el.style.transform = `translate(${Math.round(p.x - 22.5)}px,${Math.round(p.y - 8)}px) scale(${innerHeight < 700 ? .84 : 1})`; }); }
-function tagsFor(m) { document.querySelectorAll('.tag').forEach((el, k) => { el.classList.toggle('hot', m >= 0 && G.islets[k].moon === m); el.classList.toggle('dim', m >= 0 && G.islets[k].moon !== m); }); }
+
+/* ---------- labels on the land ---------- */
+function makeTags() { if (!G) return; $('labels').innerHTML = G.tiles.map((t, k) => { const o = G.orders.find(o => o.at === k); return `<div class="tag ${M.stormy(G, t) ? 'shut' : ''} ${t.owner >= 0 ? 'mine' : ''}" ${t.owner >= 0 ? `style="--c:${color(t.owner)}"` : ''} data-k="${k}"><i>${num(t.die)}</i><i>${M.stormy(G, t) ? ICON.storm : ICON[t.good]}</i>${o ? `<b>${o.points}★</b>` : ''}${t.market ? '<u>2:1</u>' : ''}</div>`; }).join('') + (mode === 'road' ? M.openLinks(G, me).map(k => `<div class="spot" data-k="${k}">+</div>`).join('') : ''); placeTags(); }
+function placeTags() { if (!G) return; const z = Math.min(1, innerHeight / 780); document.querySelectorAll('.tag').forEach(el => { const p = sea.spot(+el.dataset.k, .6, 2.2); el.style.transform = `translate(${Math.round(p.x - 24)}px,${Math.round(p.y - 12)}px) scale(${z})`; }); document.querySelectorAll('.spot').forEach(el => { const p = sea.mid(+el.dataset.k); el.style.transform = `translate(${Math.round(p.x - 14)}px,${Math.round(p.y - 14)}px)`; }); }
+function tagsFor(test) { document.querySelectorAll('.tag').forEach((el, k) => { el.classList.toggle('hot', !!test && test(G.tiles[k])); el.classList.toggle('dim', !!test && !test(G.tiles[k])); }); }
 sea.onMove(placeTags);
 
 /* ---------- the panels ---------- */
-let lastGoods = '';
-function render(mid) {
+const gains = (g, none) => M.total(g) ? `<span class="gain">${M.GOODS.filter(x => g[x]).map(x => '+' + g[x] + goodIcon(x)).join('')}</span>` : `<span class="gain nil">${none}</span>`;
+function render() {
   if (!G) return; const p = G.players[me], turn = G.turn, mine = myTurn();
-  $('top').innerHTML = `<div class="bar"><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button><div class="race"><strong>${G.round ? 'Round ' + G.round : 'Choose homes'}</strong>Race to ${G.target}</div><button class="sky" id="sky" aria-label="Weather: ${M.WEATHER[G.weather].name}. Next: ${M.WEATHER[G.forecast].name}">${ICON[G.weather]}${M.WEATHER[G.weather].name}<span class="next">next ${ICON[G.forecast]}</span></button></div>
-    <div class="keepers">${G.players.map((q, i) => { const n = M.glow(G, i); return `<button class="keeper ${i === turn ? 'now' : ''}" data-i="${i}" style="--c:${color(i)};--p:${Math.min(100, n / G.target * 100)}%"><span>${esc(nameOf(i))}</span><em>${n}<small>${M.total(q.goods)} goods</small></em></button>`; }).join('')}</div>`;
-  $('menu').onclick = () => { snd.play('tap'); menu(); }; $('sky').onclick = () => { snd.play('tap'); weatherSheet(); }; document.querySelectorAll('.keeper').forEach(b => b.onclick = () => { snd.play('tap'); keeperSheet(+b.dataset.i); });
-  const n = M.total(p.goods), cap = M.holdSize(p);
-  const tray = `<div class="goods">${M.GOODS.map(k => `<div class="good ${p.goods[k] ? '' : 'zero'}" data-k="${k}" aria-label="${p.goods[k]} ${k}">${goodIcon(k)}${p.goods[k]}</div>`).join('')}<div class="cap ${n > cap ? 'full' : ''}">Hold<br>${n} of ${cap}</div></div>`;
+  $('top').innerHTML = `<div class="bar"><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button><div class="race"><strong>${G.round ? 'Round ' + G.round : 'Choose homes'}</strong>First to ${G.target} points</div>${G.dice[0] ? `<div class="rolled" aria-label="Last roll ${G.dice[0]} and ${G.dice[1]}"><i>${die(G.dice[0])}</i><i>${die(G.dice[1])}</i></div>` : ''}</div>
+    <div class="keepers">${G.players.map((q, i) => { const n = M.points(G, i); return `<button class="keeper ${i === turn ? 'now' : ''}" data-i="${i}" style="--c:${color(i)};--p:${Math.min(100, n / G.target * 100)}%"><span>${esc(nameOf(i))}</span><em>${n}<small>${M.total(q.goods)} goods</small></em></button>`; }).join('')}</div>`;
+  $('menu').onclick = () => { snd.play('tap'); menu(); }; document.querySelectorAll('.keeper').forEach(b => b.onclick = () => { snd.play('tap'); keeperSheet(+b.dataset.i); });
+  const n = M.total(p.goods), tray = `<div class="goods">${M.GOODS.map(k => `<div class="good ${p.goods[k] ? '' : 'zero'}" data-k="${k}" aria-label="${p.goods[k]} ${k}">${goodIcon(k)}${p.goods[k]}</div>`).join('')}<div class="cap ${n > M.HOLD ? 'full' : ''}">Store<br>${n} of ${M.HOLD}</div></div>`;
   let line = '', deck = '';
-  if (!mine) { line = G.phase === 'over' ? 'The race is over' : G.phase === 'home' ? `${nameOf(turn)} is choosing a home islet` : G.pending ? 'You have an offer' : `${nameOf(turn)}, ${LEVEL[G.players[turn].bot] ? LEVEL[G.players[turn].bot][0] : ''}, is playing`; deck = `<div class="deck wait"><div class="feed" id="feed">${feedHTML()}</div><button class="act ${hurry ? 'good-now' : ''}" id="hurry">${ICON.fast}${hurry ? 'Hurrying' : 'Hurry'}</button></div>`; }
-  else if (G.phase === 'home') { line = 'Your turn'; deck = `<div class="deck wait" style="grid-template-columns:1fr"><div class="feed" style="justify-content:center"><p style="white-space:normal;opacity:1;font-size:16px">Tap an islet to make it your home. Look for one with several neighbours that bring in different goods.</p></div></div>`; }
-  else if (G.phase === 'moon') {
-    line = 'Your turn. How far will the moon move?';
-    deck = `<div class="deck moons">${M.moonSteps(G).map(k => { const m = (G.moon + k) % 6, g = M.yieldFor(G, me, m); return `<button class="moon" data-n="${k}"><i class="pic" style="background-image:url(${moonPic(m, 192)})"></i><strong>${SHORT[m]}</strong>${M.total(g) ? `<span class="gain">${M.GOODS.filter(x => g[x]).map(x => '+' + g[x] + goodIcon(x)).join(' ')}</span>` : '<span class="gain nil">' + (G.weather === 'slack' ? 'Nothing' : 'Nothing for you') + '</span>'}<span class="dots">${G.players.map((q, i) => { const t = M.total(M.yieldFor(G, i, m)); return i !== me && t ? `<span style="color:${color(i)}">+${t}</span>` : ''; }).join('')}</span></button>`; }).join('')}</div>`;
-  } else {
-    const t = G.islets[p.at], o = G.orders.find(x => x.at === p.at), can = o && M.has(p, o.need), free = t.owner < 0, up = t.owner === me && t.level === 1, kind = up ? 'tower' : 'lamp', build = (free || up) && M.has(p, M.COST[kind]);
-    line = `${t.name}${t.market ? ', a market' : ''}. ${G.moves ? G.moves + (G.moves > 1 ? ' lanes' : ' lane') + ' left to sail' : 'No sailing left'}`;
-    const b = (id, icon, label, small, off, cls = '') => `<button class="act ${off ? 'off' : ''} ${cls}" id="${id}">${ICON[icon]}${label}<small>${small}</small></button>`, ga = M.canGather(G, me);
-    deck = `<div class="deck acts">${b('aGather', 'gather', 'Gather', G.gathered ? 'Done' : ga ? `+${G.weather === 'shimmer' ? 2 : 1} ${t.good}` : 'Rival islet', !ga)}
-      ${b('aBuild', up ? 'tower' : 'lamp', up ? 'Lighthouse' : 'Light lamp', free || up ? costHTML(M.COST[kind]) : t.owner === me ? 'Complete' : 'Rival islet', !build, build ? 'good-now' : '')}
-      ${b('aOrders', 'order', can ? 'Deliver' : 'Orders', can ? '+' + (o.glow + (G.weather === 'festival' ? 1 : 0)) + ' glow' : G.orders.length + ' open', false, can ? 'good-now' : '')}
-      ${b('aTrade', 'trade', 'Trade', M.swapRate(G, p) + ' for 1')}
-      ${b('aRow', 'row', 'Row', G.rowed ? 'Done' : `<span class="cost">1${goodIcon('kelp')} +2 lanes</span>`, G.rowed || !p.goods.kelp)}
-      ${b('aShip', 'ship', 'Ship', p.sails && p.hold ? 'Complete' : 'Upgrades', p.sails && p.hold)}
-      ${b('aUndo', 'undo', 'Undo', undo.length ? 'Last move' : 'Nothing yet', !undo.length)}
-      <button class="act main" id="aEnd">${ICON.end}End turn</button></div>`;
+  if (!mine) { line = G.phase === 'over' ? 'The race is over' : G.phase === 'home' ? `${nameOf(turn)} is choosing a home` : G.pending ? 'You have an offer' : `${nameOf(turn)}, ${LEVEL[G.players[turn].bot] ? LEVEL[G.players[turn].bot][0] : ''}, is playing`; deck = `<div class="deck wait"><div class="feed" id="feed">${feedHTML()}</div><button class="act ${hurry ? 'good-now' : ''}" id="hurry">${ICON.fast}${hurry ? 'Hurrying' : 'Hurry'}</button></div>`; }
+  else if (G.phase === 'home') { const c = G.tiles.filter(t => t.owner === me).length; line = c ? 'Choose your ' + (c > 1 ? 'third' : 'second') + ' home' : 'Choose your first home'; deck = `<div class="deck wait" style="grid-template-columns:1fr"><div class="feed" style="justify-content:center"><p style="white-space:normal;opacity:1;font-size:16px">${c ? 'Tap a hexagon. A different resource and a different number will help you collect more often.' : 'Tap a hexagon to put your first house there. It collects that resource when its number pays. You cannot start on gold.'}</p></div></div>`; }
+  else if (G.phase === 'roll') { line = 'Your turn. The lit numbers pay you.'; deck = `<div class="deck rollup"><div class="odds">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(f => { const g = M.yieldFor(G, me, f), t = M.total(g); return `<div class="${t ? 'on' : ''}"><b>${f}</b>${M.GOODS.filter(x => g[x]).slice(0, 2).map(goodIcon).join('')}</div>`; }).join('')}</div><button class="act main" id="roll">${ICON.dice}Roll the dice</button></div>`; }
+  else if (G.phase === 'choose') {
+    const [a, b] = G.dice, opt = (how, title, nums) => { const g = M.payout(G, me, how); return `<button class="act pay" data-how="${how}"><span class="nums">${nums}</span><strong>${title}</strong>${gains(g, 'Nothing for you')}<span class="dots">Rivals ${G.players.map((q, i) => i === me ? '' : `<span style="color:${color(i)}">+${M.total(M.payout(G, i, how))}</span>`).join('')}</span></button>`; };
+    line = 'Choose what pays. It pays everyone.'; deck = `<div class="deck two">${opt('pair', a === b ? `Pay ${a} twice` : 'Pay both numbers', `<i>${num(a)}</i><i>${num(b)}</i>`)}${opt('total', 'Pay the total, double', `<i>${num(a + b)}</i>`)}</div>`;
+  }
+  else if (G.phase === 'storm') {
+    const rows = [...new Set(G.tiles.map(t => t.row))], hurt = (r, i) => G.tiles.reduce((n, t) => n + (t.row === r && t.owner === i ? t.level : 0), 0), net = r => G.players.reduce((n, _, i) => n + hurt(r, i) * (i === me ? -2 : 1), 0);
+    if (!rows.includes(gale)) gale = rows.reduce((x, y) => net(y) > net(x) ? y : x);
+    line = 'Doubles! Tap a row of hexagons for the storm'; deck = `<div class="deck rollup storms"><p>${G.players.map((q, i) => { const n = G.tiles.filter(t => t.row === gale && t.owner === i).length; return n ? `<span style="color:${color(i)}">${esc(nameOf(i))}: ${n} shut</span>` : ''; }).join('') || 'Nobody has built on this row.'}</p><button class="act main" id="gale">${ICON.storm}Send the storm here</button></div>`;
+  }
+  else if (G.phase === 'pick') { line = 'That roll paid you nothing, so take 1 resource'; deck = `<div class="deck picks">${M.BASIC.map(k => `<button class="act" data-pick="${k}"><i class="big">${ICON[k]}</i>${GOOD[k]}<small>You have ${p.goods[k]}</small></button>`).join('')}</div>`; }
+  else {
+    const b = (id, icon, label, small, off, cls = '') => `<button class="act ${off ? 'off' : ''} ${cls}" id="${id}">${ICON[icon]}${label}<small>${small}</small></button>`, cc = M.cityCost(G, me);
+    const cr = M.has(p, M.COST.road) && M.openLinks(G, me).length, ch = M.has(p, M.COST.house) && M.openTiles(G, me).length, ci = M.has(p, cc) && M.raisable(G, me).length, od = G.orders.find(o => M.canDeliver(G, me, o)), on = k => mode === k ? 'good-now' : '';
+    line = mode === 'road' ? 'Tap a + on the map to build your road' : mode === 'house' ? 'Tap a ringed hexagon to build a house' : mode === 'city' ? 'Tap a ringed house to make it a city' : od ? 'You can deliver an order' : cr || ch || ci ? 'Build, trade or end your turn' : 'Trade, or end your turn to save up';
+    deck = `<div class="deck acts">${b('aRoad', 'road', 'Road', costHTML(M.COST.road), !cr, on('road'))}${b('aHouse', 'house', 'House', costHTML(M.COST.house), !ch, on('house'))}${b('aCity', 'city', 'City', costHTML(cc), !ci, on('city'))}${b('aCards', 'card', 'Cards', p.cards.length ? 'You have ' + p.cards.length : costHTML(M.COST.card), !p.cards.length && !M.has(p, M.COST.card))}
+      ${b('aTrade', 'trade', 'Trade', M.swapRate(G, me) + ' for 1')}${b('aOrders', 'order', od ? 'Deliver' : 'Orders', od ? '+' + pts(od.points + (G.boon.herald ? 1 : 0)) : G.orders.length + ' open', false, od ? 'good-now' : '')}${b('aUndo', 'undo', 'Undo', undo.length ? 'Last move' : 'Nothing yet', !undo.length)}<button class="act main" id="aEnd">${ICON.end}End turn</button></div>`;
   }
   $('panel').innerHTML = tray + `<p class="say">${esc(line)}</p>` + deck;
   if ($('hurry')) $('hurry').onclick = () => { hurry = !hurry; snd.play('tap'); render(); };
-  document.querySelectorAll('.moon').forEach(b => b.onclick = () => run({ t: 'moon', n: +b.dataset.n }));
-  const on = (id, f) => { if ($(id)) $(id).onclick = () => { if (busy) return; f(); }; };
-  on('aGather', () => run({ t: 'gather' })); on('aBuild', () => { const t = G.islets[p.at]; run({ t: t.owner === me ? 'tower' : 'lamp' }); });
-  on('aOrders', () => { const o = G.orders.find(x => x.at === p.at); if (o && M.has(p, o.need)) run({ t: 'deliver', id: o.id }); else { snd.play('tap'); ordersSheet(); } });
-  on('aTrade', () => { snd.play('tap'); tradeSheet(); }); on('aRow', () => run({ t: 'row' })); on('aShip', () => { snd.play('tap'); shipSheet(); }); on('aUndo', stepBack); on('aEnd', endTurn);
-  if (!mid && !busy) { sea.highlight(mine && G.phase === 'act' ? Object.keys(M.reach(G, me)).map(Number) : mine && G.phase === 'home' ? G.islets.map((t, k) => t.owner < 0 ? k : -1).filter(k => k >= 0) : []); makeTags(); } else { sea.highlight([]); styleTags(); }
+  const on = (id, f) => { if ($(id)) $(id).onclick = () => { if (!busy) f(); }; };
+  on('roll', () => run({ t: 'roll' })); document.querySelectorAll('[data-how]').forEach(b => b.onclick = () => run({ t: 'choose', how: b.dataset.how })); on('gale', () => { const row = gale; gale = -1; run({ t: 'storm', row }); }); document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => run({ t: 'pick', good: b.dataset.pick }));
+  on('aRoad', () => setMode('road')); on('aHouse', () => setMode('house')); on('aCity', () => setMode('city')); on('aCards', () => { snd.play('tap'); cardsSheet(); }); on('aTrade', () => { snd.play('tap'); tradeSheet(); }); on('aUndo', stepBack); on('aEnd', endTurn);
+  on('aOrders', () => { const o = G.orders.find(o => M.canDeliver(G, me, o)); if (o) run({ t: 'deliver', id: o.id }); else { snd.play('tap'); ordersSheet(); } });
+  sea.highlight(busy || !mine ? [] : mode === 'house' ? M.openTiles(G, me) : mode === 'city' ? M.raisable(G, me) : G.phase === 'storm' ? G.tiles.map((t, k) => t.row === gale ? k : -1).filter(k => k >= 0) : []); makeTags();
+}
+function setMode(m) {
+  hideInfo(); if (mode === m) { mode = ''; snd.play('tap'); return render(); }
+  const p = G.players[me], c = m === 'city' ? M.cityCost(G, me) : M.COST[m], list = m === 'road' ? M.openLinks(G, me) : m === 'house' ? M.openTiles(G, me) : M.raisable(G, me);
+  const why = !list.length ? { road: 'There is no free border next to your land.', house: 'Build a road to an empty hexagon first.', city: 'You need a house to turn into a city.' }[m] : !M.has(p, c) ? `You still need ${listGoods(Object.fromEntries(M.GOODS.map(k => [k, Math.max(0, (c[k] || 0) - p.goods[k])])))}.` + (m === 'city' ? '' : ' Gold can stand in.') : '';
+  if (why) { snd.play('no'); return toast(why); } mode = m; snd.play('tap'); render();
 }
 function endTurn() {
-  const p = G.players[me], over = M.total(p.goods) - M.holdSize(p), left = M.canGather(G, me);
-  if (over > 0 || left) { snd.play('tap'); return sheet('End your turn?', `${left ? `<p>You can still gather ${G.weather === 'shimmer' ? 2 : 1} ${G.islets[p.at].good} here.</p>` : ''}${over + (left ? 1 : 0) > 0 ? `<p>Your hold keeps ${M.holdSize(p)} goods. Anything above that goes overboard, starting with whatever you have most of.</p>` : ''}${left ? '<button class="btn main" id="gEnd">Gather, then end turn</button>' : ''}<button class="btn ${left ? '' : 'main'}" id="yEnd">End turn now</button>`, r => { r.querySelector('#yEnd').onclick = () => { closeSheet(); run({ t: 'end' }); }; if (left) r.querySelector('#gEnd').onclick = async () => { closeSheet(); await run({ t: 'gather' }); run({ t: 'end' }); }; }); }
+  const over = M.total(G.players[me].goods) - M.HOLD;
+  if (over > 0) { snd.play('tap'); return sheet('End your turn?', `<p>Your store keeps ${M.HOLD} resources. You will lose ${over}, starting with whatever you have most of. Trading or building first would save them.</p><button class="btn main" id="yEnd">End turn now</button>`, r => { r.querySelector('#yEnd').onclick = () => { closeSheet(); run({ t: 'end' }); }; }); }
   run({ t: 'end' });
 }
-function stepBack() { if (!undo.length) { snd.play('no'); return toast('There is nothing to undo.'); } G = undo.pop(); delete G.dist; snd.play('tap'); feed.pop(); save(); sea.moon(G.moon); sea.sync(G, true); render(); }
+function stepBack() { if (!undo.length) { snd.play('no'); return toast('There is nothing to undo.'); } G = undo.pop(); mode = ''; snd.play('tap'); feed.pop(); save(); sea.sync(G, true); render(); }
 
-/* ---------- tapping the sea ---------- */
+/* ---------- tapping the land ---------- */
 function hideInfo() { $('info').hidden = true; chosen = -1; }
 function showInfo(k) {
-  const t = G.islets[k], o = G.orders.find(o => o.at === k), mine = myTurn(), p = G.players[me], reach = mine && G.phase === 'act' ? M.reach(G, me) : {}, bits = [`${GOOD[t.good]}, at ${MOON[t.moon].toLowerCase()}.`];
-  bits.push(t.owner < 0 ? 'No lamp yet.' : `${t.owner === me ? 'Your' : G.players[t.owner].name + '’s'} ${t.level === 2 ? 'lighthouse' : 'lamp'}.`); if (t.market) bits.push('Market: swaps cost 2.'); if (o) bits.push(`Wants ${listGoods(o.need)} for ${o.glow} glow.`); if (mine && G.phase === 'act' && k !== p.at && !reach[k]) bits.push('Too far to reach now.');
-  chosen = k; const act = mine && G.phase === 'home' && t.owner < 0 ? 'Settle here' : '';
-  $('info').innerHTML = `<i class="pic moonpic" style="background-image:url(${moonPic(t.moon, 192)})"></i><div><strong>${t.name}</strong>${esc(bits.join(' '))}</div>${act ? `<button class="btn main" id="infoGo">${act}</button>` : ''}`; $('info').hidden = false; sea.pulse([k]);
-  if (act) $('infoGo').onclick = () => { snd.wake(); run({ t: 'home', at: k }); };
+  const t = G.tiles[k], o = G.orders.find(o => o.at === k), mine = myTurn() && !busy, p = G.players[me], bits = [`${LAND[t.good]}, number ${t.die}. It can pay on ${M.ways(t.die)} of 36 rolls.`];
+  if (M.stormy(G, t)) bits.push('Shut by a storm for now.');
+  if (t.owner >= 0) bits.push(`${t.owner === me ? 'Your' : G.players[t.owner].name + '’s'} ${t.level === 2 ? 'city' : 'house'}.`); if (t.good === 'gold' && G.phase === 'home') bits.push('You can build here later, but not as a first home.'); if (t.market) bits.push('Market: reach it for 1 point, build here to swap 2 for 1.'); if (o) bits.push(`Wants ${listGoods(o.need)} for ${pts(o.points)}.`);
+  let act = '', go = null; if (mine && G.phase === 'home' && t.owner < 0 && t.good !== 'gold') { act = 'Build here'; go = { t: 'home', at: k }; } else if (mine && G.phase === 'act') { if (M.openTiles(G, me).includes(k) && M.has(p, M.COST.house)) { act = 'Build house'; go = { t: 'house', at: k }; } else if (M.raisable(G, me).includes(k) && M.has(p, M.cityCost(G, me))) { act = 'Build city'; go = { t: 'city', at: k }; } }
+  chosen = k; $('info').innerHTML = `<i class="pic">${num(t.die)}</i><div><strong>${t.name}</strong>${esc(bits.join(' '))}</div>${act ? `<button class="btn main" id="infoGo">${act}</button>` : ''}`; $('info').hidden = false; sea.pulse([k]); if (go) $('infoGo').onclick = () => { snd.wake(); run(go); };
 }
 $('sea').addEventListener('pointerup', e => {
-  if (!G || onTitle || !$('sheet').hidden) return; const k = sea.pickIslet(e.clientX, e.clientY); if (k < 0) return hideInfo();
-  if (!busy && myTurn() && G.phase === 'act' && M.reach(G, me)[k]) return run({ t: 'sail', to: k });
-  snd.play('tap'); if (chosen === k && !$('info').hidden) hideInfo(); else showInfo(k);
+  if (!G || onTitle || !$('sheet').hidden) return;
+  if (mode === 'road' && !busy && myTurn()) { let best = -1, bd = 34; for (const k of M.openLinks(G, me)) { const p = sea.mid(k), d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; best = k; } } if (best >= 0) return run({ t: 'road', link: best }); mode = ''; return render(); }
+  const k = sea.pickTile(e.clientX, e.clientY);
+  if (!busy && myTurn() && G.phase === 'storm') { if (k >= 0) { gale = G.tiles[k].row; snd.play('tap'); render(); } return; }
+  if (!busy && myTurn() && mode) { const m = mode; if ((m === 'house' ? M.openTiles(G, me) : M.raisable(G, me)).includes(k)) return run({ t: m, at: k }); mode = ''; return render(); }
+  if (k < 0) return hideInfo(); snd.play('tap'); if (chosen === k && !$('info').hidden) hideInfo(); else showInfo(k);
 });
 
 /* ---------- each sheet ---------- */
-function weatherSheet() { const row = (w, label) => `<div class="rowline"><i class="pic" style="color:var(--gold)">${ICON[w]}</i><div><strong>${label}: ${M.WEATHER[w].name}</strong><small>${M.WEATHER[w].text}</small></div></div>`; sheet('Weather', `<p>The weather changes each round and treats everyone the same.</p>${row(G.weather, 'Now')}${row(G.forecast, 'Next round')}`); }
 function ordersSheet() {
-  const p = G.players[me];
-  sheet('Orders', `<p>Carry the goods to the islet that asked for them. Each order leaves after ${M.ORDER_LIFE} rounds.</p>` + G.orders.map(o => { const left = M.ORDER_LIFE - (G.round - o.born); return `<div class="rowline"><i class="pic">${ICON.glow}</i><div><strong>${isletName(o.at)}, ${o.glow + (G.weather === 'festival' ? 1 : 0)} glow</strong>${needHTML(o.need, p)}<small>${left > 1 ? left + ' rounds left' : 'Last round'}</small></div><button class="btn" data-k="${o.at}">Show</button></div>`; }).join(''), r => r.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { closeSheet(); showInfo(+b.dataset.k); }));
+  const p = G.players[me], reach = M.touched(G, me);
+  sheet('Orders', `<p>Deliver from anywhere, as long as your roads or buildings reach the hexagon that wants it. Each order leaves after ${M.ORDER_LIFE} rounds.</p>` + G.orders.map(o => { const left = M.ORDER_LIFE - (G.round - o.born); return `<div class="rowline"><i class="pic">${ICON.glow}</i><div><strong>${tileName(o.at)}, ${pts(o.points)}</strong>${needHTML(o.need, p)}<small>${reach.has(o.at) ? 'You reach it' : 'Build a road there first'}. ${left > 1 ? left + ' rounds left' : 'Last round'}</small></div><button class="btn" data-k="${o.at}">Show</button></div>`; }).join(''), r => r.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { closeSheet(); showInfo(+b.dataset.k); }));
 }
-function shipSheet() {
-  const p = G.players[me], row = (k, name, text) => `<div class="rowline"><i class="pic" style="color:var(--gold)">${ICON[k === 'sails' ? 'ship' : 'market']}</i><div><strong>${name}</strong><small>${text}</small>${p[k] ? '' : needHTML(M.COST[k], p)}</div><button class="btn" data-u="${k}" ${p[k] || !M.has(p, M.COST[k]) ? 'disabled' : ''}>${p[k] ? 'Fitted' : 'Fit'}</button></div>`;
-  sheet('Your ship', row('sails', 'Tall sails', 'Sail 1 lane further every turn.') + row('hold', 'Deep hold', 'Keep 12 goods between turns, not 8.'), r => r.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { closeSheet(); run({ t: b.dataset.u }); }));
+function cardsSheet() {
+  const p = G.players[me], old = p.cards.length - G.fresh;
+  sheet('Cards', `<p>Play one card a turn, from the turn after you buy it. You can hold 3.</p>${p.cards.map((c, k) => `<div class="rowline"><i class="pic" style="color:var(--gold)">${ICON.card}</i><div><strong>${M.CARD[c].name}</strong><small>${M.CARD[c].text}</small></div><button class="btn ${k < old && !G.played ? 'main' : ''}" data-c="${c}" ${k < old && !G.played ? '' : 'disabled'}>${k < old ? (G.played ? 'Next turn' : 'Play') : 'Next turn'}</button></div>`).join('')}
+    <div class="rowline"><div><strong>Buy a card</strong><small>Drawn at random</small>${needHTML(M.COST.card, p)}</div><button class="btn" id="buy" ${M.has(p, M.COST.card) && p.cards.length < 3 ? '' : 'disabled'}>Buy</button></div><h3>What is in the deck</h3><p style="font-size:15px">${Object.values(M.CARD).map(c => `<b>${c.name}.</b> ${c.text}`).join('<br>')}</p>`, r => {
+    r.querySelector('#buy').onclick = () => { closeSheet(); run({ t: 'card' }); };
+    r.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const c = b.dataset.c; if (c !== 'foreman') { closeSheet(); return run({ t: 'play', b: c }); }
+      sheet('Foreman', `<p>Which terrain should work now?</p>${M.GOODS.map(k => `<button class="btn" data-g="${k}" ${M.total(M.terrainYield(G, me, k)) ? '' : 'disabled'}>${LAND[k]}: +${M.total(M.terrainYield(G, me, k))} ${k}</button>`).join('')}`, q => q.querySelectorAll('[data-g]').forEach(x => x.onclick = () => { closeSheet(); run({ t: 'play', b: 'foreman', good: x.dataset.g }); })); });
+  });
 }
 function keeperSheet(i) {
-  const p = G.players[i], own = G.islets.filter(t => t.owner === i), tw = own.filter(t => t.level === 2).length, lit = M.litLanes(G, i), lv = p.bot && LEVEL[p.bot];
-  sheet(esc(nameOf(i)), `${lv ? `<p>${lv[0]}. ${lv[1]}</p>` : ''}<div class="rowline"><div>${`<span class="needs">${M.GOODS.map(k => `<span>${goodIcon(k)}${p.goods[k]}</span>`).join('')}</span>`}</div><small style="font-size:14px;color:var(--soft)">Hold ${M.total(p.goods)} of ${M.holdSize(p)}</small></div>
-    <table><tr><th>Glow from</th><th>Count</th><th>Glow</th></tr><tr><td>Lamps</td><td>${own.length - tw}</td><td>${own.length - tw}</td></tr><tr><td>Lighthouses</td><td>${tw}</td><td>${tw * 3}</td></tr><tr><td>Lit lanes (up to 3)</td><td>${lit}</td><td>${Math.min(3, lit)}</td></tr><tr><td>Deliveries</td><td>${p.deliveries}</td><td>${p.delivered}</td></tr><tr><td>Total</td><td></td><td>${M.glow(G, i)}</td></tr></table>${p.sails || p.hold ? `<p>Ship: ${[p.sails && 'tall sails', p.hold && 'deep hold'].filter(Boolean).join(' and ')}.</p>` : ''}`);
+  const p = G.players[i], own = G.tiles.filter(t => t.owner === i), ci = own.filter(t => t.level === 2).length, mk = M.markets(G, i), lv = p.bot && LEVEL[p.bot];
+  sheet(esc(nameOf(i)), `${lv ? `<p>${lv[0]}. ${lv[1]}</p>` : ''}<div class="rowline"><div><span class="needs">${M.GOODS.map(k => `<span>${goodIcon(k)}${p.goods[k]}</span>`).join('')}</span></div><small style="font-size:14px;color:var(--soft)">${p.cards.length} ${p.cards.length === 1 ? 'card' : 'cards'}</small></div>
+    <table><tr><th>Points from</th><th>Count</th><th>Points</th></tr><tr><td>Houses</td><td>${own.length - ci}</td><td>${own.length - ci}</td></tr><tr><td>Cities</td><td>${ci}</td><td>${ci * 3}</td></tr><tr><td>Markets reached</td><td>${mk}</td><td>${mk}</td></tr><tr><td>Deliveries</td><td>${p.deliveries}</td><td>${p.delivered}</td></tr><tr><td>Total</td><td></td><td>${M.points(G, i)}</td></tr></table>`);
 }
 let deal = null;
 function tradeSheet() {
-  const p = G.players[me], rate = M.swapRate(G, p); if (!deal) deal = { give: '', get: '', a: {}, b: {} };
+  const p = G.players[me], rate = M.swapRate(G, me); if (!deal) deal = { give: '', get: '', a: {}, b: {} };
   const draw = r => {
     const q = G.players[me]; deal.give = q.goods[deal.give] >= rate ? deal.give : M.GOODS.find(k => q.goods[k] >= rate) || '';
     const st = (side, k) => `<div class="stepper"><i>${ICON[k]}</i><b>${deal[side][k] || 0}</b><div><button data-s="${side}" data-k="${k}" data-d="-1" aria-label="Less ${k}">−</button><button data-s="${side}" data-k="${k}" data-d="1" aria-label="More ${k}">+</button></div></div>`;
     const ready = M.total(deal.a) && M.total(deal.b);
-    r.querySelector('.body').innerHTML = `<h3>Market: ${rate} of one good for 1 of another</h3>${rate === 3 ? '<p style="font-size:14px;margin-top:-8px">Dock at an islet marked 2:1 for a better rate.</p>' : ''}
-      ${deal.give ? `<div class="rowline"><div><small>Give ${rate}</small>${seg('mg', M.GOODS.filter(k => q.goods[k] >= rate).map(k => [k, GOOD[k]]), deal.give)}<small style="margin-top:6px">Get 1</small>${seg('mt', M.GOODS.filter(k => k !== deal.give).map(k => [k, GOOD[k]]), deal.get)}</div></div><button class="btn" id="swap" ${deal.get && deal.get !== deal.give ? '' : 'disabled'}>Swap</button>` : `<p>You need ${rate} of the same good to swap here.</p>`}
+    r.querySelector('.body').innerHTML = `<h3>Market: ${rate} of one resource for 1 of another</h3>${rate === 3 ? '<p style="font-size:14px;margin-top:-8px">Build on a hexagon marked 2:1 to swap 2 for 1. Gold costs one more.</p>' : '<p style="font-size:14px;margin-top:-8px">Gold costs one more.</p>'}
+      ${deal.give ? `<div class="rowline"><div><small>Give ${rate}</small>${seg('mg', M.GOODS.filter(k => q.goods[k] >= rate).map(k => [k, GOOD[k]]), deal.give)}<small style="margin-top:6px">Get 1</small>${seg('mt', M.GOODS.filter(k => k !== deal.give).map(k => [k, GOOD[k]]), deal.get)}</div></div><button class="btn" id="swap" ${deal.get && deal.get !== deal.give && q.goods[deal.give] >= M.swapRate(G, me, deal.get) ? '' : 'disabled'}>${deal.get ? `Swap ${M.swapRate(G, me, deal.get)} ${deal.give} for 1 ${deal.get}` : 'Swap'}</button>` : `<p>You need ${rate} of the same resource to swap.</p>`}
       <h3 style="margin-top:6px">Trade with a rival</h3><small style="color:var(--soft);font-size:14px;margin-bottom:-6px">You give</small><div class="steps">${M.GOODS.map(k => st('a', k)).join('')}</div><small style="color:var(--soft);font-size:14px;margin-bottom:-6px">You get</small><div class="steps">${M.GOODS.map(k => st('b', k)).join('')}</div>
       ${G.players.map((b, i) => { if (i === me) return ''; const has = M.GOODS.every(k => b.goods[k] >= (deal.b[k] || 0)), yes = ready && has && M.botAccepts(G, i, me, deal.a, deal.b); return `<div class="rowline"><div><strong style="color:${color(i)}">${esc(b.name)}</strong><span class="needs" style="font-size:15px">${M.GOODS.map(k => `<span>${goodIcon(k)}${b.goods[k]}</span>`).join('')}</span></div><button class="btn ${yes ? 'main' : ''}" data-to="${i}" ${yes ? '' : 'disabled'}>${!ready ? 'Set a deal' : !has ? 'Lacks goods' : yes ? 'Trade' : 'Says no'}</button></div>`; }).join('')}`;
     if (deal.give) { bindSeg(r, 'mg', v => { deal.give = v; if (deal.get === v) deal.get = ''; draw(r); }); bindSeg(r, 'mt', v => { deal.get = v; draw(r); }); r.querySelector('#swap').onclick = () => { closeSheet(); run({ t: 'swap', give: deal.give, get: deal.get }); deal = null; }; }
@@ -243,20 +259,23 @@ function menu() {
   });
 }
 function howTo(first) {
-  const c = (icon, h, t) => `<div class="rowline" style="align-items:flex-start"><i class="pic" style="color:var(--gold)">${ICON[icon] || icon}</i><div><strong>${h}</strong><p style="font-size:15px;line-height:1.4">${t}</p></div></div>`;
-  sheet('How to play', `<p>You keep the lamps on a chain of islets. Earn glow faster than your rivals: the race ends when someone reaches the target and everyone has had the same number of turns.</p>
-    ${c(`<span class="pic moonpic" style="display:block;background-image:url(${moonPic(3, 192)})"></span>`, '1. Turn the moon', 'Start each turn by moving the moon 1, 2 or 3 phases. Every islet wears a moon badge. When its moon comes up, each lamp there gives its keeper 1 good and each lighthouse gives 2. That includes your rivals, so choose with care.')}
-    ${c('ship', '2. Sail', 'Tap a ringed islet to sail there. You have 2 lanes a turn. Row for 2 more by spending 1 kelp.')}
-    ${c('gather', '3. Gather', 'Once a turn, take 1 good from the islet where you are docked, unless a rival keeps it.')}
-    ${c('lamp', '4. Build', `A lamp needs ${costHTML(M.COST.lamp)} and an islet with no lamp. Turn your own lamp into a lighthouse for ${costHTML(M.COST.tower)}.`)}
-    ${c('order', '5. Deliver and trade', 'A star badge marks an islet with an order. Bring what it asks for to earn 2 or 3 glow. Swap 3 of one good for 1 of another anywhere, or 2 for 1 at a market, or strike a deal with a rival.')}
-    <table><tr><th>What earns glow</th><th>Glow</th></tr><tr><td>Each lamp</td><td>1</td></tr><tr><td>Each lighthouse</td><td>3</td></tr><tr><td>Each lane with your lamps at both ends, up to 3</td><td>1</td></tr><tr><td>Each delivery</td><td>2 or 3</td></tr></table>
-    <p style="font-size:14px">Your hold keeps 8 goods when your turn ends. If nobody gets there by round ${M.LAST_ROUND}, the most glow wins. Ties go to the keeper with more deliveries, then more goods.</p><button class="btn main" id="gotIt">${first ? 'Start playing' : 'Done'}</button>`, r => r.querySelector('#gotIt').onclick = () => { snd.play('tap'); closeSheet(); });
+  const c = (icon, h, t) => `<div class="rowline" style="align-items:flex-start"><i class="pic" style="color:var(--gold)">${ICON[icon]}</i><div><strong>${h}</strong><p style="font-size:15px;line-height:1.4">${t}</p></div></div>`;
+  sheet('How to play', `<p>Settle a new coast every game. Collect resources, build across the hexagons and reach the points target before your rivals.</p>
+    ${c('dice', '1. Roll', 'Every hexagon has a number from 1 to 12. Roll two dice, then choose what pays: both numbers on the dice, or their total. Each house on a paying hexagon collects 1 and each city 2. The total pays double. Your choice pays every player, so look at what rivals would get.')}
+    ${c('storm', '2. Storms', 'Roll a double and you send a storm over one row of hexagons. Nothing there pays until your next turn. If your roll could not pay you either way, take 1 resource of your choice, but not gold.')}
+    ${c('gold', 'Gold', 'Gold is rare. Cities need it, and 1 gold can stand in for 1 of any other resource when you build or deliver. You cannot start on a gold mine.')}
+    ${c('road', '3. Build roads', `A road costs ${costHTML(M.COST.road)} and joins your land to a neighbouring hexagon. Only one road can cross each border.`)}
+    ${c('house', '4. Build houses and cities', `Put a house on an empty hexagon your roads reach for ${costHTML(M.COST.house)}. Turn a house into a city for ${costHTML(M.COST.city)}. Each hexagon holds one building.`)}
+    ${c('trade', '5. Trade', 'Swap 3 of one resource for 1 of another, or 2 for 1 once you have built on a market. Gold costs one more. You can also offer a deal to any rival.')}
+    ${c('order', '6. Deliver orders', 'A star marks a hexagon that wants something. Reach it with a road, hand over what it asks for, and earn 2 or 3 points.')}
+    ${c('card', '7. Play cards', `A card costs ${costHTML(M.COST.card)} and gives a one-time boost on a later turn.`)}
+    <table><tr><th>What earns points</th><th>Points</th></tr><tr><td>House</td><td>1</td></tr><tr><td>City</td><td>3</td></tr><tr><td>Each market you reach</td><td>1</td></tr><tr><td>Delivery</td><td>2 or 3</td></tr></table>
+    <p style="font-size:14px">The game ends once someone reaches the target and everyone has had the same number of turns. The most points wins. Ties go to the player with more deliveries, then more resources. Your store keeps ${M.HOLD} resources when your turn ends.</p><button class="btn main" id="gotIt">${first ? 'Start playing' : 'Done'}</button>`, r => r.querySelector('#gotIt').onclick = () => { snd.play('tap'); closeSheet(); });
 }
 function results() {
   const order = M.ranking(G), won = G.winner === me; if (!G.told) { G.told = true; snd.play(won ? 'win' : 'lose'); } save(); sea.weather('festival'); sea.highlight([]);
-  const cell = i => { const own = G.islets.filter(t => t.owner === i), tw = own.filter(t => t.level === 2).length; return `<tr><td style="color:${color(i)}">${esc(nameOf(i))}</td><td>${own.length - tw}</td><td>${tw * 3}</td><td>${Math.min(3, M.litLanes(G, i))}</td><td>${G.players[i].delivered}</td><td>${M.glow(G, i)}</td></tr>`; };
-  sheet(won ? 'The isles are yours' : `${esc(nameOf(G.winner))} wins the race`, `<p>${won ? `You finished first after ${G.round} rounds.` : `The race took ${G.round} rounds. You finished ${['first', 'second', 'third', 'fourth'][order.indexOf(me)]}.`}</p><table><tr><th>Glow from</th><th>Lamps</th><th>Light-houses</th><th>Lanes</th><th>Orders</th><th>Total</th></tr>${order.map(cell).join('')}</table><button class="btn main" id="again">Play again</button><button class="btn" id="home">Back to the title</button>`, r => { r.querySelector('#again').onclick = () => { tapSound(); newGameSheet(); }; r.querySelector('#home').onclick = () => { tapSound(); showTitle(); }; }, { locked: true });
+  const cell = i => { const own = G.tiles.filter(t => t.owner === i), ci = own.filter(t => t.level === 2).length; return `<tr><td style="color:${color(i)}">${esc(nameOf(i))}</td><td>${own.length - ci}</td><td>${ci * 3}</td><td>${M.markets(G, i)}</td><td>${G.players[i].delivered}</td><td>${M.points(G, i)}</td></tr>`; };
+  sheet(won ? 'The coast is yours' : `${esc(nameOf(G.winner))} wins the race`, `<p>${won ? `You finished first after ${G.round} rounds.` : `The race took ${G.round} rounds. You finished ${['first', 'second', 'third', 'fourth'][order.indexOf(me)]}.`}</p><table><tr><th>Points from</th><th>Houses</th><th>Cities</th><th>Markets</th><th>Orders</th><th>Total</th></tr>${order.map(cell).join('')}</table><button class="btn main" id="again">Play again</button><button class="btn" id="home">Back to the title</button>`, r => { r.querySelector('#again').onclick = () => { tapSound(); newGameSheet(); }; r.querySelector('#home').onclick = () => { tapSound(); showTitle(); }; }, { locked: true });
 }
 
 /* ---------- phone life: background, rotation, offline ---------- */

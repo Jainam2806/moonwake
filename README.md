@@ -1,9 +1,9 @@
 # Moonwake
 
-An original offline island game for one player against one to three computer rivals. Turn the moon to bring in goods, sail between islets, trade, deliver orders and keep the lamps lit.
+An original offline strategy game for one player against one to three computer rivals, at four levels. Every game deals a new coast of numbered hexagons. Roll two dice and choose whether both numbers pay or their total pays double, for everyone. Doubles send a storm over a row. Spend wood, cement, wool, wheat and gold on roads, houses, cities and cards, trade, and deliver orders to reach the target first.
 
 Play: https://jainam2806.github.io/moonwake/
 
 On an iPhone, open that address in Safari, wait for "Saved for offline play", then use Share and Add to Home Screen. Open it from the Home Screen once while online, and after that it needs no internet.
 
-There is no build step. The rules are in `engine.js`, the 3D sea in `scene.js`, and the screens in `ui.js`. After changing any file, change `VERSION` in `sw.js` so phones pick up the update. The 3D library is three.js (MIT, see `three-LICENSE.txt`).
+There is no build step. The rules are in `engine.js`, the 3D world in `scene.js`, and the screens in `ui.js`. After changing any file, change `VERSION` in `sw.js` so phones pick up the update. The 3D library is three.js (MIT, see `three-LICENSE.txt`).

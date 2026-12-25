@@ -18,8 +18,10 @@ const S = {
   tap: () => tone(620, 0, .06, .06, 'triangle'), no: () => tone(170, 0, .16, .12, 'triangle', 130),
   moon: () => [392, 523.3, 659.3, 880].forEach((f, i) => tone(f, i * .09, 1.3, .055)),
   goods: () => { bell(1046.5, 0, .07); bell(1318.5, .08, .06); }, sail: () => { tone(240, 0, .7, .05, 'sine', 390); tone(120, .05, .5, .06, 'triangle', 90); },
-  lamp: () => { knock(0); knock(.14, 220); bell(784, .32, .13); }, tower: () => { knock(0); knock(.12, 210); knock(.24, 235); [523.3, 784, 1046.5].forEach((f, i) => bell(f, .42 + i * .13, .13)); },
+  dice: () => [0, .13, .24, .42, .55, .72, .9].forEach((t, i) => knock(t, 300 + (i * 97) % 160)), road: () => { knock(0, 150); knock(.12, 170); knock(.24, 160); },
+  house: () => { knock(0); knock(.14, 220); bell(784, .32, .13); }, city: () => { knock(0); knock(.12, 210); knock(.24, 235); [523.3, 784, 1046.5].forEach((f, i) => bell(f, .42 + i * .13, .13)); },
   trade: () => { bell(880, 0, .09); bell(1174.7, .1, .09); }, deliver: () => [587.3, 740, 880, 1174.7].forEach((f, i) => bell(f, i * .1, .11)),
+  storm: () => { tone(70, 0, 1.4, .4, 'sawtooth', 32); tone(48, .15, 1.6, .4, 'triangle', 28); },
   win: () => [523.3, 659.3, 784, 1046.5, 1318.5, 1568].forEach((f, i) => bell(f, i * .16, .14)), lose: () => [523.3, 466.2, 392, 311.1].forEach((f, i) => bell(f, i * .24, .10)),
 };
 export function play(n) { if (!ctx || !on || ctx.state !== 'running') return; try { S[n](); } catch (e) {} }
